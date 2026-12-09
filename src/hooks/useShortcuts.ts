@@ -122,7 +122,7 @@ export function useShortcuts({ toggleLegend, toggleHelp }: Options) {
         }
 
         if (store.activeTab === 'lines') {
-          const targetLineId = store.selectedLineId ?? store.expandedLineId
+          const targetLineId = store.expandedLineId ?? store.selectedLineId
           if (targetLineId) {
             const line = project.lines[targetLineId]
             if (line) {
