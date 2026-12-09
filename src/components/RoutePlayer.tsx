@@ -6,6 +6,7 @@ import { useStore } from '../store/useStore'
 import type { Line, Project } from '../types'
 
 const SPEEDS = [1, 2, 4] as const
+const FOLLOW_ZOOM = 16
 
 function safeColor(color: string): string {
   return /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : '#dc2626'
@@ -55,6 +56,7 @@ function ActiveRoutePlayer({ line, project }: { line: Line; project: Project }) 
   const speedRef = useRef<number>(SPEEDS[0])
   const markerRef = useRef<L.Marker | null>(null)
   const facingLeftRef = useRef(false)
+  const didInitZoomRef = useRef(false)
   const controlsRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -83,13 +85,7 @@ function ActiveRoutePlayer({ line, project }: { line: Line; project: Project }) 
     L.DomEvent.disableScrollPropagation(el)
   }, [])
 
-  // Frame the entire route when playback starts.
-  useEffect(() => {
-    if (!timeline.bounds) return
-    map.fitBounds(timeline.bounds, { padding: [48, 48], maxZoom: 16 })
-  }, [map, line.id, timeline.bounds])
-
-  // Drive the bus marker via requestAnimationFrame.
+  // Drive the bus marker and follow it with the map camera via requestAnimationFrame.
   useEffect(() => {
     if (timeline.branches.length === 0) return
     let rafId = 0
@@ -112,6 +108,11 @@ function ActiveRoutePlayer({ line, project }: { line: Line; project: Project }) 
             : 'translate(-50%,-50%)'
         }
       }
+      const zoom = didInitZoomRef.current
+        ? map.getZoom()
+        : Math.max(map.getZoom(), FOLLOW_ZOOM)
+      didInitZoomRef.current = true
+      map.setView(sample.position, zoom, { animate: false })
       const now = performance.now()
       if (forceUi || now - lastUiUpdate > 80 || sample.finished) {
         lastUiUpdate = now
@@ -144,32 +145,54 @@ function ActiveRoutePlayer({ line, project }: { line: Line; project: Project }) 
     applySample(elapsedRef.current, true)
     rafId = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(rafId)
-  }, [timeline])
+  }, [map, timeline])
 
   const initialPos = timeline.branches[0]?.points[0]
   if (!initialPos) return null
 
+  function seekTo(nextElapsed: number, resumeIfFinished = false) {
+    const clamped = Math.max(0, Math.min(timeline.totalDurationS, nextElapsed))
+    elapsedRef.current = clamped
+    const sample = samplePlayback(timeline, clamped)
+    if (!sample) return
+    setFinished(sample.finished)
+    if (resumeIfFinished && !sample.finished) {
+      setPaused(false)
+    }
+    setProgress(sample.progress)
+    setBranchInfo({ index: sample.branchIndex, label: sample.branchLabel })
+    const marker = markerRef.current
+    if (marker) {
+      marker.setLatLng(sample.position)
+      const wrap = marker.getElement()?.querySelector('.bus-icon-wrap') as
+        | HTMLElement
+        | null
+      if (wrap && facingLeftRef.current !== sample.facingLeft) {
+        facingLeftRef.current = sample.facingLeft
+        wrap.style.transform = sample.facingLeft
+          ? 'translate(-50%,-50%) scaleX(-1)'
+          : 'translate(-50%,-50%)'
+      }
+    }
+    map.setView(sample.position, map.getZoom(), { animate: false })
+  }
+
   function togglePlay() {
     if (finished) {
-      elapsedRef.current = 0
-      setFinished(false)
-      setPaused(false)
-      setProgress(0)
+      seekTo(0, true)
     } else {
       setPaused((value) => !value)
     }
   }
 
   function scrub(nextFraction: number) {
-    const nextElapsed = nextFraction * timeline.totalDurationS
-    elapsedRef.current = nextElapsed
-    setFinished(nextFraction >= 1)
-    setProgress(nextFraction)
-    const sample = samplePlayback(timeline, nextElapsed)
-    if (sample) {
-      markerRef.current?.setLatLng(sample.position)
-      setBranchInfo({ index: sample.branchIndex, label: sample.branchLabel })
-    }
+    seekTo(nextFraction * timeline.totalDurationS)
+  }
+
+  function selectBranch(index: number) {
+    const branch = timeline.branches[index]
+    if (!branch) return
+    seekTo(branch.startS, finished)
   }
 
   return (
@@ -184,23 +207,59 @@ function ActiveRoutePlayer({ line, project }: { line: Line; project: Project }) 
 
       <div
         ref={controlsRef}
-        className="pointer-events-auto absolute bottom-5 left-1/2 z-[1000] flex -translate-x-1/2 items-center gap-2.5 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-lg backdrop-blur"
+        className="pointer-events-auto absolute bottom-5 left-1/2 z-[1000] flex -translate-x-1/2 items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-lg backdrop-blur"
       >
         <span
           className="h-3 w-3 shrink-0 rounded-sm"
           style={{ backgroundColor: line.color }}
         />
-        <div className="min-w-0 max-w-[180px]">
+        <div className="min-w-0 max-w-[140px]">
           <div className="truncate font-semibold text-slate-900">
             {line.name}
           </div>
-          {timeline.branches.length > 1 && (
-            <div className="truncate text-[10px] text-slate-500">
-              {branchInfo.index + 1}/{timeline.branches.length}:{' '}
-              {branchInfo.label}
-            </div>
-          )}
         </div>
+
+        {timeline.branches.length > 1 && (
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() =>
+                selectBranch(
+                  (branchInfo.index - 1 + timeline.branches.length) %
+                    timeline.branches.length,
+                )
+              }
+              title="Previous branch"
+              aria-label="Previous branch"
+              className="rounded border border-slate-300 px-1.5 py-1 text-slate-700 hover:bg-slate-100"
+            >
+              ‹
+            </button>
+            <select
+              value={branchInfo.index}
+              onChange={(event) => selectBranch(Number(event.target.value))}
+              aria-label="Select branch"
+              className="max-w-[150px] truncate rounded border border-slate-300 bg-white px-1.5 py-1 text-slate-700"
+            >
+              {timeline.branches.map((branch, idx) => (
+                <option key={`${branch.groupId}-${idx}`} value={idx}>
+                  {idx + 1}/{timeline.branches.length}: {branch.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() =>
+                selectBranch((branchInfo.index + 1) % timeline.branches.length)
+              }
+              title="Next branch"
+              aria-label="Next branch"
+              className="rounded border border-slate-300 px-1.5 py-1 text-slate-700 hover:bg-slate-100"
+            >
+              ›
+            </button>
+          </div>
+        )}
 
         <button
           type="button"

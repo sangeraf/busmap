@@ -28,6 +28,7 @@ function MapEvents({
 
   useMapEvents({
     moveend(event) {
+      if (playing) return
       const map = event.target
       const center = map.getCenter()
       onViewChange([center.lat, center.lng], map.getZoom())
