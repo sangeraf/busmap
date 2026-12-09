@@ -112,21 +112,26 @@ export function useShortcuts({ toggleLegend, toggleHelp }: Options) {
           return
         }
 
-        if (store.selectedNodeId) {
-          const node = project.nodes[store.selectedNodeId]
-          if (node) {
-            event.preventDefault()
-            if (confirmDeleteNode(node, project)) store.deleteNode(node.id)
+        if (store.activeTab === 'lines') {
+          const targetLineId = store.expandedLineId ?? store.selectedLineId
+          if (targetLineId) {
+            const line = project.lines[targetLineId]
+            if (line) {
+              event.preventDefault()
+              if (confirmDeleteLine(line)) store.deleteLine(line.id)
+            }
           }
           return
         }
 
-        const targetLineId = store.expandedLineId ?? store.selectedLineId
-        if (targetLineId) {
-          const line = project.lines[targetLineId]
-          if (line) {
-            event.preventDefault()
-            if (confirmDeleteLine(line)) store.deleteLine(line.id)
+        if (store.activeTab === 'stops') {
+          const targetNodeId = store.expandedNodeId ?? store.selectedNodeId
+          if (targetNodeId) {
+            const node = project.nodes[targetNodeId]
+            if (node) {
+              event.preventDefault()
+              if (confirmDeleteNode(node, project)) store.deleteNode(node.id)
+            }
           }
         }
         return
