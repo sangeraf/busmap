@@ -1,5 +1,6 @@
 import { ColorPicker } from './ColorPicker'
 import { NodeInfo } from './NodeInfo'
+import { confirmDeleteNode } from '../lib/confirmDelete'
 import { useStore } from '../store/useStore'
 import type { LineId, MapNode, Project } from '../types'
 
@@ -112,6 +113,12 @@ export function NodeRow({ node, project, lineIds }: Props) {
                 onChange={(event) =>
                   updateNode(node.id, { name: event.target.value })
                 }
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    setEditingNode(null)
+                  }
+                }}
                 className="w-full rounded border border-slate-300 px-2 py-1 text-sm"
               />
               <input
@@ -124,6 +131,12 @@ export function NodeRow({ node, project, lineIds }: Props) {
                       : undefined,
                   })
                 }
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    setEditingNode(null)
+                  }
+                }}
                 placeholder="Platform, entrance…"
                 aria-label="Extra info"
                 className="w-full rounded border border-slate-300 px-2 py-1 text-sm"
@@ -158,11 +171,7 @@ export function NodeRow({ node, project, lineIds }: Props) {
                 <button
                   type="button"
                   onClick={() => {
-                    const warning =
-                      lineCount > 0
-                        ? `Delete "${node.name}"? It is used by ${lineCount} line(s); those connections will be removed.`
-                        : `Delete "${node.name}"?`
-                    if (window.confirm(warning)) deleteNode(node.id)
+                    if (confirmDeleteNode(node, project)) deleteNode(node.id)
                   }}
                   className="ml-auto text-red-600 hover:underline"
                 >

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '../store/useStore'
+import { confirmDeleteBranch, confirmDeleteLine } from '../lib/confirmDelete'
 import {
   formatLengthM,
   lineChains,
@@ -84,12 +85,29 @@ export function LineRow({ line, project }: Props) {
   const removeStop = useStore((s) => s.removeStop)
   const moveStop = useStore((s) => s.moveStop)
   const setSegmentMode = useStore((s) => s.setSegmentMode)
-  const setLineMode = useStore((s) => s.setLineMode)
 
   // Expansion lives in the store so a click on the map can open the line.
   const expanded = useStore((s) => s.expandedLineId === line.id)
   const setExpandedLine = useStore((s) => s.setExpandedLine)
   const [editing, setEditing] = useState(false)
+
+  useEffect(() => {
+    if (!editing) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Enter') return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        ['TEXTAREA', 'BUTTON', 'A', 'SELECT'].includes(target.tagName)
+      ) {
+        return
+      }
+      event.preventDefault()
+      setEditing(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [editing])
 
   const type = line.typeId ? project.lineTypes[line.typeId] : undefined
   // Expanding a line only shows it; its controls wait for Edit (or for a
@@ -203,33 +221,8 @@ export function LineRow({ line, project }: Props) {
                 </button>
                 <button
                   type="button"
-                  title="Route every connection of this line along roads"
-                  onClick={() => setLineMode(line.id, 'road')}
-                  className="text-slate-600 hover:underline"
-                >
-                  All via roads
-                </button>
-                <button
-                  type="button"
-                  title="Route every connection of this line along rail tracks"
-                  onClick={() => setLineMode(line.id, 'rail')}
-                  className="text-slate-600 hover:underline"
-                >
-                  All via rails
-                </button>
-                <button
-                  type="button"
-                  title="Turn every connection of this line into a straight line"
-                  onClick={() => setLineMode(line.id, 'straight')}
-                  className="text-slate-600 hover:underline"
-                >
-                  All straight
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
-                    if (window.confirm(`Delete line "${line.name}"?`))
-                      deleteLine(line.id)
+                    if (confirmDeleteLine(line)) deleteLine(line.id)
                   }}
                   className="ml-auto text-red-600 hover:underline"
                 >
@@ -293,6 +286,13 @@ export function LineRow({ line, project }: Props) {
                     onChange={(event) =>
                       renameBranch(line.id, chain.groupId, event.target.value)
                     }
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        event.currentTarget.blur()
+                      }
+                    }}
                     placeholder="Branch name"
                     title="Named after its first and last stop until you type a name; clear it to get that back"
                     className="w-full rounded border border-transparent px-1 py-0.5 text-xs font-medium text-slate-700 hover:border-slate-300"
@@ -362,9 +362,7 @@ export function LineRow({ line, project }: Props) {
                       title="Delete this branch and all its connections"
                       onClick={() => {
                         if (
-                          window.confirm(
-                            `Delete branch "${chain.label}" and all its connections?`,
-                          )
+                          confirmDeleteBranch(line, chain.groupId, chain.label)
                         )
                           deleteBranch(line.id, chain.groupId)
                       }}
