@@ -1292,6 +1292,18 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     deleteNode: (id) => {
+      const prevConnect = get().connect
+      let fallbackAnchor: NodeId | null = null
+      if (prevConnect?.anchorId === id) {
+        const line = activeProject(get().workspace)?.lines[prevConnect.lineId]
+        const incoming = line?.segments.find(
+          (segment) =>
+            segment.to === id &&
+            (!prevConnect.groupId ||
+              (segment.groupId ?? line.groups[0]?.id) === prevConnect.groupId),
+        )
+        if (incoming && incoming.from !== id) fallbackAnchor = incoming.from
+      }
       commit((workspace) => {
         const projectId = workspace.activeProjectId
         const project = projectId ? workspace.projects[projectId] : undefined
@@ -1308,7 +1320,7 @@ export const useStore = create<StoreState>((set, get) => {
       if (get().namingNodeId === id) set({ namingNodeId: null })
       const { connect } = get()
       if (connect?.anchorId === id)
-        set({ connect: { ...connect, anchorId: null } })
+        set({ connect: { ...connect, anchorId: fallbackAnchor } })
     },
 
     setSelectedLine: (id) => set({ selectedLineId: id }),
@@ -1521,17 +1533,50 @@ export const useStore = create<StoreState>((set, get) => {
       threadIntoConnection(createNode('waypoint', lat, lng, existing + 1), true)
     },
 
-    removeSegment: (lineId, segmentId) =>
+    removeSegment: (lineId, segmentId) => {
+      const prevConnect = get().connect
+      const removed = activeProject(get().workspace)?.lines[
+        lineId
+      ]?.segments.find((segment) => segment.id === segmentId)
       commit((workspace) => {
         const line = activeProject(workspace)?.lines[lineId]
         if (!line) return
         line.segments = line.segments.filter(
           (segment) => segment.id !== segmentId,
         )
-      }),
+      })
+      if (prevConnect && prevConnect.lineId === lineId && removed) {
+        const nextAnchor =
+          prevConnect.anchorId === removed.to
+            ? removed.from
+            : prevConnect.anchorId
+        const nextBridge =
+          prevConnect.bridgeId === segmentId ? null : prevConnect.bridgeId
+        if (
+          nextAnchor !== prevConnect.anchorId ||
+          nextBridge !== prevConnect.bridgeId
+        ) {
+          set({
+            connect: {
+              ...prevConnect,
+              anchorId: nextAnchor,
+              bridgeId: nextBridge,
+            },
+          })
+        }
+      }
+    },
 
     /** Drop a stop from a line, splicing its neighbours back together. */
     removeStop: (lineId, incomingSegmentId, outgoingSegmentId) => {
+      const prevConnect = get().connect
+      const prevLine = activeProject(get().workspace)?.lines[lineId]
+      const incoming = prevLine?.segments.find(
+        (segment) => segment.id === incomingSegmentId,
+      )
+      const outgoing = prevLine?.segments.find(
+        (segment) => segment.id === outgoingSegmentId,
+      )
       commit((workspace) => {
         const project = activeProject(workspace)
         const line = project?.lines[lineId]
@@ -1544,6 +1589,41 @@ export const useStore = create<StoreState>((set, get) => {
         )
         project.updatedAt = new Date().toISOString()
       })
+      if (prevConnect && prevConnect.lineId === lineId) {
+        let nextAnchor = prevConnect.anchorId
+        if (incoming && !outgoing && prevConnect.anchorId === incoming.to) {
+          nextAnchor = incoming.from
+        } else if (
+          !incoming &&
+          outgoing &&
+          prevConnect.anchorId === outgoing.from
+        ) {
+          nextAnchor = null
+        }
+        let nextBridge = prevConnect.bridgeId
+        if (nextBridge) {
+          if (nextBridge === outgoingSegmentId && incoming) {
+            nextBridge = incoming.id
+          } else if (
+            nextBridge === incomingSegmentId ||
+            nextBridge === outgoingSegmentId
+          ) {
+            nextBridge = null
+          }
+        }
+        if (
+          nextAnchor !== prevConnect.anchorId ||
+          nextBridge !== prevConnect.bridgeId
+        ) {
+          set({
+            connect: {
+              ...prevConnect,
+              anchorId: nextAnchor,
+              bridgeId: nextBridge,
+            },
+          })
+        }
+      }
       void get().routeStaleSegments()
     },
 

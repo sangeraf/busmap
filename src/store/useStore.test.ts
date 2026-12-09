@@ -907,4 +907,28 @@ describe('workspace store', () => {
     expect(useStore.getState().placementKind).toBeNull()
     useStore.setState({ readOnly: false })
   })
+
+  it('falls back the connection anchor to the new last stop when removing the last stop', () => {
+    const store = useStore.getState()
+    const a = store.addNode('stop', 47.5, 19.0)
+    const b = store.addNode('stop', 47.51, 19.01)
+    const c = store.addNode('stop', 47.52, 19.02)
+    const d = store.addNode('stop', 47.53, 19.03)
+    const line = store.addLine({ name: '11' })
+    useStore.getState().connectTo(a.id)
+    useStore.getState().connectTo(b.id)
+    useStore.getState().connectTo(c.id)
+    expect(useStore.getState().connect?.anchorId).toBe(c.id)
+
+    const segBC = activeLine(line.id).segments[1]
+    useStore.getState().removeStop(line.id, segBC.id, null)
+    expect(useStore.getState().connect?.anchorId).toBe(b.id)
+
+    useStore.getState().connectTo(d.id)
+    const segments = activeLine(line.id).segments
+    expect(segments.map((s) => [s.from, s.to])).toEqual([
+      [a.id, b.id],
+      [b.id, d.id],
+    ])
+  })
 })
