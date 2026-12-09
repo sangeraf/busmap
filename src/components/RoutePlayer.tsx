@@ -5,7 +5,7 @@ import { buildPlaybackTimeline, samplePlayback } from '../lib/playback'
 import { useStore } from '../store/useStore'
 import type { Line, Project } from '../types'
 
-const SPEEDS = [1, 2, 4] as const
+const SPEEDS = [1, 2, 4, 10] as const
 const FOLLOW_ZOOM = 16
 
 function safeColor(color: string): string {
@@ -284,7 +284,7 @@ function ActiveRoutePlayer({ line, project }: { line: Line; project: Project }) 
           type="button"
           onClick={() => setSpeedIndex((i) => (i + 1) % SPEEDS.length)}
           title="Change playback speed"
-          className="w-8 shrink-0 rounded border border-slate-300 px-1.5 py-1 text-center font-medium text-slate-700 hover:bg-slate-100"
+          className="w-10 shrink-0 rounded border border-slate-300 px-1.5 py-1 text-center font-medium text-slate-700 hover:bg-slate-100"
         >
           {SPEEDS[speedIndex]}×
         </button>

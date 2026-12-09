@@ -54,6 +54,9 @@ describe('playback', () => {
 
     const timeline = buildPlaybackTimeline(line, nodes)
     expect(timeline.branches).toHaveLength(2)
+    expect(
+      timeline.branches[0].endS - timeline.branches[0].startS,
+    ).toBeCloseTo((timeline.branches[0].lengthM / 1000) * 4, 4)
     expect(timeline.totalDurationS).toBeGreaterThan(7)
     expect(timeline.bounds).not.toBeNull()
 

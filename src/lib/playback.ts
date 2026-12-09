@@ -3,9 +3,10 @@ import { distanceM } from './nodes'
 import type { GroupId, LatLng, Line, MapNode, NodeId } from '../types'
 
 const BRANCH_PAUSE_S = 0.6
-const BASE_SPEED_MPS = 350
-const MIN_BRANCH_DURATION_S = 3.5
-const MAX_BRANCH_DURATION_S = 14
+/** 1× playback speed: 4 seconds per kilometre (250 m/s). */
+const SECONDS_PER_KM = 4
+const BASE_SPEED_MPS = 1000 / SECONDS_PER_KM
+const MIN_BRANCH_DURATION_S = 0.5
 
 export interface PlaybackBranch {
   groupId: GroupId
@@ -112,11 +113,7 @@ export function buildPlaybackTimeline(
     }
 
     if (branches.length > 0) cursorS += BRANCH_PAUSE_S
-    const durationS = clamp(
-      totalM / BASE_SPEED_MPS,
-      MIN_BRANCH_DURATION_S,
-      MAX_BRANCH_DURATION_S,
-    )
+    const durationS = Math.max(totalM / BASE_SPEED_MPS, MIN_BRANCH_DURATION_S)
     const startS = cursorS
     const endS = startS + durationS
     cursorS = endS
