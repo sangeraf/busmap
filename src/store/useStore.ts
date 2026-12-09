@@ -1602,8 +1602,8 @@ export const useStore = create<StoreState>((set, get) => {
         }
         let nextBridge = prevConnect.bridgeId
         if (nextBridge) {
-          if (nextBridge === outgoingSegmentId && incoming) {
-            nextBridge = incoming.id
+          if (incoming && outgoing) {
+            if (nextBridge === outgoingSegmentId) nextBridge = incoming.id
           } else if (
             nextBridge === incomingSegmentId ||
             nextBridge === outgoingSegmentId
