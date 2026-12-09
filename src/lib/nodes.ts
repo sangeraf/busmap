@@ -94,7 +94,7 @@ export function buildNodeLineNames(
   return names
 }
 
-/** nodeId -> ids of lines that touch it. */
+/** nodeId -> ids of lines that touch it, sorted by line name ascending. */
 export function buildNodeLineIndex(project: Project): Map<string, string[]> {
   const index = new Map<string, string[]>()
   for (const line of Object.values(project.lines)) {
@@ -108,6 +108,11 @@ export function buildNodeLineIndex(project: Project): Map<string, string[]> {
       if (lines) lines.push(line.id)
       else index.set(nodeId, [line.id])
     }
+  }
+  for (const lineIds of index.values()) {
+    lineIds.sort((a, b) =>
+      collator.compare(project.lines[a]?.name ?? '', project.lines[b]?.name ?? ''),
+    )
   }
   return index
 }

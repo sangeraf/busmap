@@ -13,6 +13,7 @@ import type { MapNode, NodeId, Project } from '../../types'
 import { NodeRow } from '../NodeRow'
 
 export function StopsTab({ project }: { project: Project }) {
+  const readOnly = useStore((s) => s.readOnly)
   const placementKind = useStore((s) => s.placementKind)
   const setPlacementKind = useStore((s) => s.setPlacementKind)
   const expandedNodeId = useStore((s) => s.expandedNodeId)
@@ -67,34 +68,38 @@ export function StopsTab({ project }: { project: Project }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-3 border-b border-slate-200 p-4">
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              setPlacementKind(placementKind === 'stop' ? null : 'stop')
-            }
-            className={`rounded px-3 py-3 text-sm font-medium ${
-              placementKind === 'stop'
-                ? 'bg-blue-600 text-white'
-                : 'bg-slate-900 text-white hover:bg-slate-800'
-            }`}
-          >
-            {placementKind === 'stop' ? 'Click the map…' : '+ Stop'}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setPlacementKind(placementKind === 'waypoint' ? null : 'waypoint')
-            }
-            className={`rounded border px-3 py-3 text-sm font-medium ${
-              placementKind === 'waypoint'
-                ? 'border-blue-600 bg-blue-50 text-blue-700'
-                : 'border-slate-300 text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {placementKind === 'waypoint' ? 'Click the map…' : '+ Waypoint'}
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setPlacementKind(placementKind === 'stop' ? null : 'stop')
+              }
+              className={`rounded px-3 py-3 text-sm font-medium ${
+                placementKind === 'stop'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-900 text-white hover:bg-slate-800'
+              }`}
+            >
+              {placementKind === 'stop' ? 'Click the map…' : '+ Stop'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setPlacementKind(
+                  placementKind === 'waypoint' ? null : 'waypoint',
+                )
+              }
+              className={`rounded border px-3 py-3 text-sm font-medium ${
+                placementKind === 'waypoint'
+                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {placementKind === 'waypoint' ? 'Click the map…' : '+ Waypoint'}
+            </button>
+          </div>
+        )}
 
         <input
           type="search"

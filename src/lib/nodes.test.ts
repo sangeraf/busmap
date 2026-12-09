@@ -124,4 +124,40 @@ describe('node/line index', () => {
       lineIndex.get(nodeId)!.length,
     )
   })
+
+  it('sorts line ids per node by line name ascending (numeric)', () => {
+    const { project } = setup()
+    const stop = createNode('stop', 47.55, 19.05, 99)
+    const other = createNode('stop', 47.56, 19.06, 100)
+    project.nodes[stop.id] = stop
+    project.nodes[other.id] = other
+    project.lines = {}
+    for (const name of ['100', '7', '10', '2', 'M2', 'M1']) {
+      const id = `lin_${name}`
+      project.lines[id] = {
+        id,
+        name,
+        description: '',
+        color: '#000',
+        typeId: null,
+        groups: [{ id: `grp_${name}`, label: 'Branch 1' }],
+        segments: [
+          {
+            id: `seg_${name}`,
+            from: stop.id,
+            to: other.id,
+            groupId: `grp_${name}`,
+            mode: 'straight',
+            geometry: [],
+          },
+        ],
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }
+    }
+
+    const index = buildNodeLineIndex(project)
+    expect(
+      index.get(stop.id)?.map((lineId) => project.lines[lineId].name),
+    ).toEqual(['2', '7', '10', '100', 'M1', 'M2'])
+  })
 })

@@ -46,7 +46,11 @@ function intersects(geometry: LatLng[], bounds: L.LatLngBounds): boolean {
 }
 
 /** Segments outside the viewport are dropped before Leaflet ever sees them. */
-function useDrawnLines(project: Project, hiddenTypes: string[]): DrawnLine[] {
+function useDrawnLines(
+  project: Project,
+  hiddenTypes: string[],
+  playingLineId: LineId | null,
+): DrawnLine[] {
   const map = useMap()
   const [bounds, setBounds] = useState(() => map.getBounds().pad(0.2))
 
@@ -58,7 +62,11 @@ function useDrawnLines(project: Project, hiddenTypes: string[]): DrawnLine[] {
   return useMemo(
     () =>
       Object.values(project.lines)
-        .filter((line) => isLineVisible(line, hiddenTypes))
+        .filter((line) =>
+          playingLineId
+            ? line.id === playingLineId
+            : isLineVisible(line, hiddenTypes),
+        )
         .map((line) => {
           const drawn: DrawnLine = {
             id: line.id,
@@ -77,20 +85,21 @@ function useDrawnLines(project: Project, hiddenTypes: string[]): DrawnLine[] {
         .filter(
           (line) => line.positions.length > 0 || line.unrouted.length > 0,
         ),
-    [project.lines, project.nodes, bounds, hiddenTypes],
+    [project.lines, project.nodes, bounds, hiddenTypes, playingLineId],
   )
 }
 
 export function LinesLayer({ project }: { project: Project }) {
   const selectedLineId = useStore((s) => s.selectedLineId)
+  const playingLineId = useStore((s) => s.playingLineId)
   const revealLine = useStore((s) => s.revealLine)
   const hiddenTypes = useStore((s) => s.visibility.hiddenTypes)
-  const drawn = useDrawnLines(project, hiddenTypes)
+  const drawn = useDrawnLines(project, hiddenTypes, playingLineId)
 
   return (
     <>
       {drawn.flatMap((line) => {
-        const isSelected = line.id === selectedLineId
+        const isSelected = line.id === selectedLineId || line.id === playingLineId
         const pathOptions = {
           color: line.color,
           weight: isSelected ? 6 : 4,

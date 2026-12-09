@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '../store/useStore'
+import { confirmDeleteBranch, confirmDeleteLine } from '../lib/confirmDelete'
 import {
   formatLengthM,
   lineChains,
@@ -63,11 +64,17 @@ interface Props {
 }
 
 export function LineRow({ line, project }: Props) {
+  const readOnly = useStore((s) => s.readOnly)
+  const hideWaypoints = useStore((s) => s.visibility.waypoint === 'none')
   const selected = useStore((s) => s.selectedLineId === line.id)
+  const playing = useStore((s) => s.playingLineId === line.id)
+  const playLine = useStore((s) => s.playLine)
+  const stopPlayback = useStore((s) => s.stopPlayback)
   const connect = useStore((s) => s.connect)
   const setSelectedLine = useStore((s) => s.setSelectedLine)
   const setSelectedNode = useStore((s) => s.setSelectedNode)
   const updateLine = useStore((s) => s.updateLine)
+  const duplicateLine = useStore((s) => s.duplicateLine)
   const deleteLine = useStore((s) => s.deleteLine)
   const addBranch = useStore((s) => s.addBranch)
   const renameBranch = useStore((s) => s.renameBranch)
@@ -79,19 +86,36 @@ export function LineRow({ line, project }: Props) {
   const removeStop = useStore((s) => s.removeStop)
   const moveStop = useStore((s) => s.moveStop)
   const setSegmentMode = useStore((s) => s.setSegmentMode)
-  const setLineMode = useStore((s) => s.setLineMode)
 
   // Expansion lives in the store so a click on the map can open the line.
   const expanded = useStore((s) => s.expandedLineId === line.id)
   const setExpandedLine = useStore((s) => s.setExpandedLine)
   const [editing, setEditing] = useState(false)
 
+  useEffect(() => {
+    if (!editing) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Enter') return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        ['TEXTAREA', 'BUTTON', 'A', 'SELECT'].includes(target.tagName)
+      ) {
+        return
+      }
+      event.preventDefault()
+      setEditing(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [editing])
+
   const type = line.typeId ? project.lineTypes[line.typeId] : undefined
   // Expanding a line only shows it; its controls wait for Edit (or for a
   // connect run already targeting this line, which is an edit in progress).
-  const editMode = editing || connect?.lineId === line.id
+  const editMode = !readOnly && (editing || connect?.lineId === line.id)
   const chains = lineChains(line)
-  const stopCount = lineStopIds(line).length
+  const stopCount = lineStopIds(line, project.nodes).length
   const length = lineLengthM(line, project.nodes)
 
   return (
@@ -121,8 +145,23 @@ export function LineRow({ line, project }: Props) {
           )}
         </button>
         <span className="shrink-0 text-[11px] text-slate-400">
-          {stopCount} stops · {formatLengthM(length)}
+          {stopCount} {stopCount === 1 ? 'stop' : 'stops'} ·{' '}
+          {formatLengthM(length)}
         </span>
+        {line.segments.length > 0 && (
+          <button
+            type="button"
+            title={playing ? 'Stop route playback' : 'Play this route'}
+            onClick={() => (playing ? stopPlayback() : playLine(line.id))}
+            className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${
+              playing
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            {playing ? '■' : '▶'}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setExpandedLine(expanded ? null : line.id)}
@@ -141,11 +180,38 @@ export function LineRow({ line, project }: Props) {
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <button
               type="button"
-              onClick={() => setEditing((value) => !value)}
-              className="text-slate-600 hover:underline"
+              disabled={line.segments.length === 0}
+              title={
+                line.segments.length === 0
+                  ? 'Add connections to play this route'
+                  : playing
+                    ? 'Stop route playback'
+                    : 'Isolate this route and animate a bus along all branches'
+              }
+              onClick={() => (playing ? stopPlayback() : playLine(line.id))}
+              className="text-slate-600 hover:underline disabled:text-slate-300 disabled:no-underline"
             >
-              {editing ? 'Done' : 'Edit'}
+              {playing ? '■ Stop' : '▶ Play'}
             </button>
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setEditing((value) => !value)}
+                  className="text-slate-600 hover:underline"
+                >
+                  {editing ? 'Done' : 'Edit'}
+                </button>
+                <button
+                  type="button"
+                  title="Create a copy of this line"
+                  onClick={() => duplicateLine(line.id)}
+                  className="text-slate-600 hover:underline"
+                >
+                  Copy
+                </button>
+              </>
+            )}
             {editMode && (
               <>
                 <button
@@ -157,33 +223,8 @@ export function LineRow({ line, project }: Props) {
                 </button>
                 <button
                   type="button"
-                  title="Route every connection of this line along roads"
-                  onClick={() => setLineMode(line.id, 'road')}
-                  className="text-slate-600 hover:underline"
-                >
-                  All via roads
-                </button>
-                <button
-                  type="button"
-                  title="Route every connection of this line along rail tracks"
-                  onClick={() => setLineMode(line.id, 'rail')}
-                  className="text-slate-600 hover:underline"
-                >
-                  All via rails
-                </button>
-                <button
-                  type="button"
-                  title="Turn every connection of this line into a straight line"
-                  onClick={() => setLineMode(line.id, 'straight')}
-                  className="text-slate-600 hover:underline"
-                >
-                  All straight
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
-                    if (window.confirm(`Delete line "${line.name}"?`))
-                      deleteLine(line.id)
+                    if (confirmDeleteLine(line)) deleteLine(line.id)
                   }}
                   className="ml-auto text-red-600 hover:underline"
                 >
@@ -193,7 +234,7 @@ export function LineRow({ line, project }: Props) {
             )}
           </div>
 
-          {editing && (
+          {!readOnly && editing && (
             <div className="space-y-2 rounded border border-slate-200 p-2">
               <input
                 value={line.name}
@@ -247,6 +288,13 @@ export function LineRow({ line, project }: Props) {
                     onChange={(event) =>
                       renameBranch(line.id, chain.groupId, event.target.value)
                     }
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        event.currentTarget.blur()
+                      }
+                    }}
                     placeholder="Branch name"
                     title="Named after its first and last stop until you type a name; clear it to get that back"
                     className="w-full rounded border border-transparent px-1 py-0.5 text-xs font-medium text-slate-700 hover:border-slate-300"
@@ -316,9 +364,7 @@ export function LineRow({ line, project }: Props) {
                       title="Delete this branch and all its connections"
                       onClick={() => {
                         if (
-                          window.confirm(
-                            `Delete branch "${chain.label}" and all its connections?`,
-                          )
+                          confirmDeleteBranch(line, chain.groupId, chain.label)
                         )
                           deleteBranch(line.id, chain.groupId)
                       }}
@@ -333,42 +379,59 @@ export function LineRow({ line, project }: Props) {
                   <p className="mt-1 px-1 text-[11px] text-slate-400">
                     No connections yet.
                   </p>
-                ) : (
-                  <ol className="mt-1 space-y-0.5">
-                    {chain.nodeIds.map((nodeId, index) => {
-                      const node = project.nodes[nodeId]
-                      const incoming = chain.segments[index - 1]
-                      const outgoing = chain.segments[index]
-                      const anchored =
-                        connecting && connect
-                          ? connect.anchorId
-                            ? connect.anchorId === nodeId &&
-                              (connect.bridgeId === null ||
-                                outgoing?.id === connect.bridgeId)
-                            : !incoming &&
-                              chain.segments[0]?.id === connect.bridgeId
-                          : false
+                ) : (() => {
+                    const visibleEntries = chain.nodeIds
+                      .map((nodeId, index) => ({ nodeId, index }))
+                      .filter(
+                        ({ nodeId }) =>
+                          !hideWaypoints ||
+                          project.nodes[nodeId]?.kind !== 'waypoint',
+                      )
+                    if (visibleEntries.length === 0) {
                       return (
-                        <li
-                          key={`${nodeId}-${index}`}
-                          className={`flex items-center gap-2 rounded text-xs ${
-                            anchored ? 'bg-blue-100 text-blue-900' : ''
-                          }`}
-                          title={
-                            anchored
-                              ? connect?.anchorId
-                                ? 'The next clicked stop goes after this one'
-                                : 'The next clicked stop goes before this one'
-                              : undefined
-                          }
-                        >
-                          <span
-                            className={`w-4 shrink-0 text-right ${
-                              anchored ? 'text-blue-600' : 'text-slate-400'
-                            }`}
-                          >
-                            {anchored ? '▸' : index + 1}
-                          </span>
+                        <p className="mt-1 px-1 text-[11px] text-slate-400">
+                          Waypoints hidden.
+                        </p>
+                      )
+                    }
+                    return (
+                      <ol className="mt-1 space-y-0.5">
+                        {visibleEntries.map(({ nodeId, index }, visibleIndex) => {
+                          const node = project.nodes[nodeId]
+                          const prevEntry = visibleEntries[visibleIndex - 1]
+                          const nextEntry = visibleEntries[visibleIndex + 1]
+                          const incoming = chain.segments[index - 1]
+                          const outgoing = chain.segments[index]
+                          const anchored =
+                            connecting && connect
+                              ? connect.anchorId
+                                ? connect.anchorId === nodeId &&
+                                  (connect.bridgeId === null ||
+                                    outgoing?.id === connect.bridgeId)
+                                : !incoming &&
+                                  chain.segments[0]?.id === connect.bridgeId
+                              : false
+                          return (
+                            <li
+                              key={`${nodeId}-${index}`}
+                              className={`flex items-center gap-2 rounded text-xs ${
+                                anchored ? 'bg-blue-100 text-blue-900' : ''
+                              }`}
+                              title={
+                                anchored
+                                  ? connect?.anchorId
+                                    ? 'The next clicked stop goes after this one'
+                                    : 'The next clicked stop goes before this one'
+                                  : undefined
+                              }
+                            >
+                              <span
+                                className={`w-4 shrink-0 text-right ${
+                                  anchored ? 'text-blue-600' : 'text-slate-400'
+                                }`}
+                              >
+                                {anchored ? '▸' : visibleIndex + 1}
+                              </span>
                           <button
                             type="button"
                             onClick={() => setSelectedNode(nodeId)}
@@ -413,12 +476,17 @@ export function LineRow({ line, project }: Props) {
                             ) : (
                               <span className="w-3" />
                             )}
-                            {!editMode ? null : index > 0 ? (
+                            {!editMode ? null : prevEntry ? (
                               <button
                                 type="button"
                                 title="Move earlier"
                                 onClick={() =>
-                                  moveStop(line.id, chainIndex, index, -1)
+                                  moveStop(
+                                    line.id,
+                                    chainIndex,
+                                    index,
+                                    prevEntry.index - index,
+                                  )
                                 }
                                 className="w-3 hover:text-slate-900"
                               >
@@ -427,13 +495,17 @@ export function LineRow({ line, project }: Props) {
                             ) : (
                               <span className="w-3" />
                             )}
-                            {!editMode ? null : index <
-                              chain.nodeIds.length - 1 ? (
+                            {!editMode ? null : nextEntry ? (
                               <button
                                 type="button"
                                 title="Move later"
                                 onClick={() =>
-                                  moveStop(line.id, chainIndex, index, 1)
+                                  moveStop(
+                                    line.id,
+                                    chainIndex,
+                                    index,
+                                    nextEntry.index - index,
+                                  )
                                 }
                                 className="w-3 hover:text-slate-900"
                               >
@@ -500,7 +572,8 @@ export function LineRow({ line, project }: Props) {
                       )
                     })}
                   </ol>
-                )}
+                    )
+                  })()}
               </div>
             )
           })}

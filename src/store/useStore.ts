@@ -26,6 +26,18 @@ import {
   writeProjects,
   type SyncDirectoryHandle,
 } from '../lib/folderSync'
+import {
+  EMPTY_GITHUB_CONFIG,
+  clearGitHubConfig,
+  fetchRepoInfo,
+  loadGitHubConfig,
+  parseShareUrl,
+  pullProjectsFromGitHub,
+  pushProjectsToGitHub,
+  saveGitHubConfig,
+  type GitHubConfig,
+  type SharedRepoRef,
+} from '../lib/githubSync'
 import { STOP_COLOR, createNode, nearestNode } from '../lib/nodes'
 import {
   applySegmentMode,
@@ -33,6 +45,7 @@ import {
   createLine,
   createLineType,
   createSegment,
+  duplicateLine,
   insertStop,
   mergeBranches,
   removeChainStop,
@@ -80,6 +93,27 @@ export interface FolderSyncState {
   lastSyncAt: string | null
   busy: boolean
   error: string | null
+}
+
+/** State of the optional GitHub repository sync. */
+export interface GitHubSyncState {
+  config: GitHubConfig
+  isPrivate: boolean | null
+  canWrite: boolean | null
+  lastSyncAt: string | null
+  busy: boolean
+  error: string | null
+  notice: string | null
+}
+
+export const INITIAL_GITHUB_STATE: GitHubSyncState = {
+  config: EMPTY_GITHUB_CONFIG,
+  isPrivate: null,
+  canWrite: null,
+  lastSyncAt: null,
+  busy: false,
+  error: null,
+  notice: null,
 }
 
 /** Undoable snapshots; routing results and view changes are not recorded. */
@@ -141,6 +175,8 @@ interface StoreState {
   editingNodeId: NodeId | null
   /** Line whose row in the Lines tab is expanded. */
   expandedLineId: LineId | null
+  /** Line currently being played back on the map (hides everything else). */
+  playingLineId: LineId | null
   /** What the map draws, by node kind and line type. */
   visibility: VisibilityState
   /** Colour given to the next stop; waypoints stay grey. */
@@ -154,6 +190,11 @@ interface StoreState {
   routing: RoutingState
   history: HistoryState
   folder: FolderSyncState
+  github: GitHubSyncState
+  /** True when opened from a shared GitHub link; edits are blocked. */
+  readOnly: boolean
+  sharedSource: SharedRepoRef | null
+  sharedError: string | null
   hydrate: () => Promise<void>
   undo: () => void
   redo: () => void
@@ -161,6 +202,14 @@ interface StoreState {
   disconnectFolder: () => Promise<void>
   syncToFolder: () => Promise<void>
   loadFromFolder: () => Promise<string[]>
+  setGitHubConfig: (patch: Partial<GitHubConfig>) => void
+  testGitHubConnection: () => Promise<void>
+  pushToGitHub: () => Promise<void>
+  pullFromGitHub: () => Promise<string[]>
+  disconnectGitHub: () => Promise<void>
+  loadSharedFromGitHub: (ref: SharedRepoRef) => Promise<void>
+  saveSharedToLocal: () => Promise<void>
+  exitReadOnly: () => Promise<void>
   setActiveTab: (tab: TabId) => void
   setPlacementKind: (kind: NodeKind | null) => void
   setSelectedNode: (id: NodeId | null) => void
@@ -169,6 +218,8 @@ interface StoreState {
   setExpandedNode: (id: NodeId | null) => void
   setEditingNode: (id: NodeId | null) => void
   setExpandedLine: (id: LineId | null) => void
+  playLine: (id: LineId) => void
+  stopPlayback: () => void
   /** Opens a node's details in the Stops tab, wherever it was clicked from. */
   revealNode: (id: NodeId) => void
   /** Opens a line in the Lines tab, wherever it was clicked from. */
@@ -192,6 +243,7 @@ interface StoreState {
     id: LineId,
     patch: Partial<Omit<Line, 'id' | 'segments'>>,
   ) => void
+  duplicateLine: (id: LineId) => Line | null
   deleteLine: (id: LineId) => void
   addLineType: (name: string) => TypeId | null
   renameLineType: (id: TypeId, name: string) => void
@@ -296,6 +348,7 @@ let folderHandle: SyncDirectoryHandle | null = null
 
 export const useStore = create<StoreState>((set, get) => {
   function persist(workspace: Workspace) {
+    if (get().readOnly) return
     set({ saveState: 'saving' })
     clearTimeout(saveTimer)
     saveTimer = setTimeout(() => {
@@ -311,8 +364,9 @@ export const useStore = create<StoreState>((set, get) => {
    */
   function commit(
     recipe: (workspace: Workspace) => void,
-    options: { history?: boolean } = {},
+    options: { history?: boolean; allowReadOnly?: boolean } = {},
   ) {
+    if (get().readOnly && !options.allowReadOnly) return
     const previous = get().workspace
     const workspace = produce(previous, (draft) => {
       recipe(draft)
@@ -323,7 +377,7 @@ export const useStore = create<StoreState>((set, get) => {
       }
     })
     if (workspace === previous) return
-    if (options.history !== false) {
+    if (options.history !== false && !get().readOnly) {
       past.push(previous)
       if (past.length > HISTORY_LIMIT) past.shift()
       future = []
@@ -629,6 +683,7 @@ export const useStore = create<StoreState>((set, get) => {
     hoveredNodeId: null,
     selectedLineId: null,
     expandedLineId: null,
+    playingLineId: null,
     visibility: DEFAULT_VISIBILITY,
     connect: null,
     namingNodeId: null,
@@ -645,24 +700,49 @@ export const useStore = create<StoreState>((set, get) => {
       busy: false,
       error: null,
     },
+    github: INITIAL_GITHUB_STATE,
+    readOnly: false,
+    sharedSource: null,
+    sharedError: null,
 
     hydrate: async () => {
       if (get().hydrated) return
       await hydrateRouteCache()
-      const [loaded, recentColors, railOverlay, visibility] = await Promise.all(
-        [
+      const sharedRef =
+        typeof window !== 'undefined'
+          ? parseShareUrl(window.location.search)
+          : null
+      if (sharedRef) {
+        const [railOverlay, visibility] = await Promise.all([
+          railOverlayStorage.load(),
+          visibilityStorage.load(),
+        ])
+        set({ railOverlay, visibility })
+        await get().loadSharedFromGitHub(sharedRef)
+        return
+      }
+      const [loaded, recentColors, railOverlay, visibility, ghConfig] =
+        await Promise.all([
           storage.load(),
           recentColorsStorage.load(),
           railOverlayStorage.load(),
           visibilityStorage.load(),
-        ],
-      )
-      set({ recentColors, railOverlay, visibility })
+          loadGitHubConfig(),
+        ])
+      set({
+        recentColors,
+        railOverlay,
+        visibility,
+        github: { ...INITIAL_GITHUB_STATE, config: ghConfig },
+      })
       past = []
       future = []
       set({
         workspace: withFallbackProject(loaded ?? emptyWorkspace()),
         hydrated: true,
+        readOnly: false,
+        sharedSource: null,
+        sharedError: null,
         history: { past: 0, future: 0 },
       })
       folderHandle = await loadSyncFolder()
@@ -686,6 +766,7 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     undo: () => {
+      if (get().readOnly) return
       const previous = past.pop()
       if (!previous) return
       future.push(get().workspace)
@@ -693,6 +774,7 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     redo: () => {
+      if (get().readOnly) return
       const next = future.pop()
       if (!next) return
       past.push(get().workspace)
@@ -772,10 +854,278 @@ export const useStore = create<StoreState>((set, get) => {
       }
     },
 
+    setGitHubConfig: (patch) => {
+      const next: GitHubConfig = { ...get().github.config, ...patch }
+      set((state) => ({
+        github: {
+          ...state.github,
+          config: next,
+          error: null,
+          notice: null,
+        },
+      }))
+      void saveGitHubConfig(next)
+    },
+
+    testGitHubConnection: async () => {
+      const { config } = get().github
+      set((state) => ({
+        github: { ...state.github, busy: true, error: null, notice: null },
+      }))
+      try {
+        const info = await fetchRepoInfo(config)
+        const notice = !info.canWrite
+          ? 'Connected, but this token does not have write access to push.'
+          : info.private
+            ? 'Connected (private repo — only you can sync; make it public to share view-only).'
+            : 'Connected (public repo — you can sync and share a view-only link).'
+        set((state) => ({
+          github: {
+            ...state.github,
+            busy: false,
+            isPrivate: info.private,
+            canWrite: info.canWrite,
+            error: info.canWrite ? null : notice,
+            notice: info.canWrite ? notice : null,
+          },
+        }))
+      } catch (error) {
+        set((state) => ({
+          github: {
+            ...state.github,
+            busy: false,
+            error:
+              error instanceof Error ? error.message : 'GitHub check failed.',
+          },
+        }))
+      }
+    },
+
+    pushToGitHub: async () => {
+      if (get().readOnly) return
+      const { config } = get().github
+      set((state) => ({
+        github: { ...state.github, busy: true, error: null, notice: null },
+      }))
+      try {
+        const info = await fetchRepoInfo(config)
+        if (!info.canWrite) {
+          throw new Error(
+            'This token does not have write permission on the repository.',
+          )
+        }
+        const projects = Object.values(get().workspace.projects)
+        const result = await pushProjectsToGitHub(config, projects)
+        const notice =
+          result.pushed === 0
+            ? 'Already up to date on GitHub.'
+            : `Pushed ${result.pushed} project(s) to GitHub${
+                result.unchanged > 0 ? ` (${result.unchanged} unchanged)` : ''
+              }.`
+        set((state) => ({
+          github: {
+            ...state.github,
+            busy: false,
+            isPrivate: info.private,
+            canWrite: info.canWrite,
+            lastSyncAt: new Date().toISOString(),
+            error: null,
+            notice,
+          },
+        }))
+      } catch (error) {
+        set((state) => ({
+          github: {
+            ...state.github,
+            busy: false,
+            error:
+              error instanceof Error ? error.message : 'GitHub push failed.',
+          },
+        }))
+      }
+    },
+
+    pullFromGitHub: async () => {
+      if (get().readOnly) return []
+      const { config } = get().github
+      set((state) => ({
+        github: { ...state.github, busy: true, error: null, notice: null },
+      }))
+      try {
+        const { projects, warnings } = await pullProjectsFromGitHub(config)
+        if (projects.length === 0) {
+          set((state) => ({
+            github: {
+              ...state.github,
+              busy: false,
+              notice: 'No .busmap.json files found in that repository.',
+            },
+          }))
+          return warnings
+        }
+        commit((workspace) => {
+          for (const project of projects) {
+            workspace.projects[project.id] = project
+          }
+          if (
+            !workspace.activeProjectId ||
+            !workspace.projects[workspace.activeProjectId]
+          ) {
+            workspace.activeProjectId = projects[0].id
+          }
+        })
+        set((state) => ({
+          github: {
+            ...state.github,
+            busy: false,
+            lastSyncAt: new Date().toISOString(),
+            notice: `Pulled ${projects.length} project(s) from GitHub.`,
+          },
+        }))
+        void get().routeStaleSegments()
+        return warnings
+      } catch (error) {
+        set((state) => ({
+          github: {
+            ...state.github,
+            busy: false,
+            error:
+              error instanceof Error ? error.message : 'GitHub pull failed.',
+          },
+        }))
+        return []
+      }
+    },
+
+    disconnectGitHub: async () => {
+      await clearGitHubConfig()
+      set({ github: INITIAL_GITHUB_STATE })
+    },
+
+    loadSharedFromGitHub: async (ref) => {
+      past = []
+      future = []
+      set({
+        readOnly: true,
+        sharedSource: ref,
+        sharedError: null,
+        placementKind: null,
+        connect: null,
+        playingLineId: null,
+        namingNodeId: null,
+        editingNodeId: null,
+        history: { past: 0, future: 0 },
+      })
+      try {
+        const { projects } = await pullProjectsFromGitHub(ref)
+        if (projects.length === 0) {
+          set({
+            hydrated: true,
+            sharedError: `No .busmap.json projects found in ${ref.owner}/${ref.repo}.`,
+          })
+          return
+        }
+        const byId: Record<ProjectId, Project> = {}
+        for (const project of projects) byId[project.id] = project
+        if (ref.projectId && !byId[ref.projectId]) {
+          set({
+            hydrated: true,
+            sharedError: `Project "${ref.projectId}" was not found in ${ref.owner}/${ref.repo}. Push it to GitHub first or open the repository link instead.`,
+          })
+          return
+        }
+        const activeProjectId = ref.projectId ?? projects[0].id
+        set({
+          workspace: {
+            schemaVersion: 1,
+            activeProjectId,
+            projects: byId,
+          },
+          hydrated: true,
+          sharedError: null,
+        })
+      } catch (error) {
+        set({
+          hydrated: true,
+          sharedError:
+            error instanceof Error
+              ? error.message
+              : `Could not load ${ref.owner}/${ref.repo} from GitHub.`,
+        })
+      }
+    },
+
+    saveSharedToLocal: async () => {
+      const current = activeProject(get().workspace)
+      if (!current) return
+      const local = withFallbackProject((await storage.load()) ?? emptyWorkspace())
+      const copy = duplicateProject(current, `${current.name} (local copy)`)
+      const next: Workspace = {
+        ...local,
+        activeProjectId: copy.id,
+        projects: { ...local.projects, [copy.id]: copy },
+      }
+      await storage.save(next)
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('gh')
+        url.searchParams.delete('ref')
+        url.searchParams.delete('path')
+        url.searchParams.delete('project')
+        window.history.replaceState({}, '', url.toString())
+      }
+      const ghConfig = await loadGitHubConfig()
+      folderHandle = await loadSyncFolder()
+      past = []
+      future = []
+      set((state) => ({
+        workspace: next,
+        readOnly: false,
+        playingLineId: null,
+        sharedSource: null,
+        sharedError: null,
+        github: { ...INITIAL_GITHUB_STATE, config: ghConfig },
+        folder: folderHandle
+          ? {
+              ...state.folder,
+              connected: true,
+              name: folderHandle.name ?? null,
+            }
+          : state.folder,
+        history: { past: 0, future: 0 },
+      }))
+      if (folderHandle) void syncFolder(false)
+    },
+
+    exitReadOnly: async () => {
+      if (typeof window !== 'undefined') {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('gh')
+        url.searchParams.delete('ref')
+        url.searchParams.delete('path')
+        url.searchParams.delete('project')
+        window.history.replaceState({}, '', url.toString())
+      }
+      set({
+        hydrated: false,
+        readOnly: false,
+        playingLineId: null,
+        sharedSource: null,
+        sharedError: null,
+      })
+      await get().hydrate()
+    },
+
     setActiveTab: (tab) => set({ activeTab: tab }),
 
-    setPlacementKind: (kind) =>
-      set({ placementKind: kind, connect: kind ? null : get().connect }),
+    setPlacementKind: (kind) => {
+      if (get().readOnly && kind !== null) return
+      set({
+        placementKind: kind,
+        connect: kind ? null : get().connect,
+        playingLineId: kind ? null : get().playingLineId,
+      })
+    },
 
     setSelectedNode: (id) => set({ selectedNodeId: id }),
 
@@ -785,10 +1135,28 @@ export const useStore = create<StoreState>((set, get) => {
         editingNodeId: id === null ? null : get().editingNodeId,
       }),
 
-    setEditingNode: (id) =>
-      set({ editingNodeId: id, expandedNodeId: id ?? get().expandedNodeId }),
+    setEditingNode: (id) => {
+      if (get().readOnly && id !== null) return
+      set({ editingNodeId: id, expandedNodeId: id ?? get().expandedNodeId })
+    },
 
     setExpandedLine: (id) => set({ expandedLineId: id }),
+
+    playLine: (id) => {
+      const line = activeProject(get().workspace)?.lines[id]
+      if (!line || line.segments.length === 0) return
+      set({
+        playingLineId: id,
+        selectedLineId: id,
+        expandedLineId: id,
+        placementKind: null,
+        connect: null,
+        namingNodeId: null,
+        editingNodeId: null,
+      })
+    },
+
+    stopPlayback: () => set({ playingLineId: null }),
 
     /** Clicking a stop on the map shows its details, but not its editor. */
     revealNode: (id) =>
@@ -803,6 +1171,10 @@ export const useStore = create<StoreState>((set, get) => {
       set({ selectedLineId: id, expandedLineId: id, activeTab: 'lines' }),
 
     clearFocus: () => {
+      if (get().playingLineId) {
+        set({ playingLineId: null })
+        return
+      }
       // The quick editor closes first, leaving placement armed.
       if (get().namingNodeId) {
         set({ namingNodeId: null })
@@ -920,6 +1292,24 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     deleteNode: (id) => {
+      const prevConnect = get().connect
+      let fallbackAnchor: NodeId | null = null
+      if (prevConnect?.anchorId === id) {
+        const line = activeProject(get().workspace)?.lines[prevConnect.lineId]
+        const segments = line?.segments ?? []
+        for (let i = segments.length - 1; i >= 0; i -= 1) {
+          const segment = segments[i]
+          if (
+            segment.to === id &&
+            segment.from !== id &&
+            (!prevConnect.groupId ||
+              (segment.groupId ?? line?.groups[0]?.id) === prevConnect.groupId)
+          ) {
+            fallbackAnchor = segment.from
+            break
+          }
+        }
+      }
       commit((workspace) => {
         const projectId = workspace.activeProjectId
         const project = projectId ? workspace.projects[projectId] : undefined
@@ -936,7 +1326,7 @@ export const useStore = create<StoreState>((set, get) => {
       if (get().namingNodeId === id) set({ namingNodeId: null })
       const { connect } = get()
       if (connect?.anchorId === id)
-        set({ connect: { ...connect, anchorId: null } })
+        set({ connect: { ...connect, anchorId: fallbackAnchor } })
     },
 
     setSelectedLine: (id) => set({ selectedLineId: id }),
@@ -964,6 +1354,24 @@ export const useStore = create<StoreState>((set, get) => {
         if (line) Object.assign(line, patch)
       }),
 
+    duplicateLine: (id) => {
+      const source = activeProject(get().workspace)?.lines[id]
+      if (!source) return null
+      const copy = duplicateLine(source)
+      commit((workspace) => {
+        const project = activeProject(workspace)
+        if (!project) return
+        project.lines[copy.id] = copy
+        project.updatedAt = new Date().toISOString()
+      })
+      set({
+        selectedLineId: copy.id,
+        expandedLineId: copy.id,
+        connect: null,
+      })
+      return copy
+    },
+
     deleteLine: (id) => {
       commit((workspace) => {
         const project = activeProject(workspace)
@@ -974,6 +1382,8 @@ export const useStore = create<StoreState>((set, get) => {
           state.selectedLineId === id ? null : state.selectedLineId,
         expandedLineId:
           state.expandedLineId === id ? null : state.expandedLineId,
+        playingLineId:
+          state.playingLineId === id ? null : state.playingLineId,
         connect: state.connect?.lineId === id ? null : state.connect,
       }))
     },
@@ -1012,12 +1422,19 @@ export const useStore = create<StoreState>((set, get) => {
         }
       }),
 
-    addBranch: (lineId) =>
+    addBranch: (lineId) => {
+      const groupId = createId('grp')
+      let added = false
       commit((workspace) => {
-        const line = activeProject(workspace)?.lines[lineId]
-        if (!line) return
-        line.groups.push({ id: createId('grp'), label: '' })
-      }),
+        const project = activeProject(workspace)
+        const line = project?.lines[lineId]
+        if (!project || !line) return
+        line.groups.push({ id: groupId, label: '' })
+        project.updatedAt = new Date().toISOString()
+        added = true
+      })
+      if (added) get().startConnecting(lineId, groupId)
+    },
 
     /** Drops a branch together with every connection that belongs to it. */
     deleteBranch: (lineId, groupId) => {
@@ -1081,7 +1498,8 @@ export const useStore = create<StoreState>((set, get) => {
         group.renamed = label.trim().length > 0
       }),
 
-    startConnecting: (lineId, groupId, at) =>
+    startConnecting: (lineId, groupId, at) => {
+      if (get().readOnly) return
       set({
         connect: {
           lineId,
@@ -1090,8 +1508,10 @@ export const useStore = create<StoreState>((set, get) => {
           bridgeId: at?.bridgeId ?? null,
         },
         placementKind: null,
+        playingLineId: null,
         selectedLineId: lineId,
-      }),
+      })
+    },
 
     stopConnecting: () => set({ connect: null }),
 
@@ -1119,17 +1539,54 @@ export const useStore = create<StoreState>((set, get) => {
       threadIntoConnection(createNode('waypoint', lat, lng, existing + 1), true)
     },
 
-    removeSegment: (lineId, segmentId) =>
+    removeSegment: (lineId, segmentId) => {
+      const prevConnect = get().connect
+      const prevLine = activeProject(get().workspace)?.lines[lineId]
+      const removed = prevLine?.segments.find(
+        (segment) => segment.id === segmentId,
+      )
       commit((workspace) => {
         const line = activeProject(workspace)?.lines[lineId]
         if (!line) return
         line.segments = line.segments.filter(
           (segment) => segment.id !== segmentId,
         )
-      }),
+      })
+      const sameGroup =
+        !prevConnect?.groupId ||
+        (removed?.groupId ?? prevLine?.groups[0]?.id) === prevConnect.groupId
+      if (prevConnect && prevConnect.lineId === lineId && removed && sameGroup) {
+        const nextAnchor =
+          prevConnect.anchorId === removed.to
+            ? removed.from
+            : prevConnect.anchorId
+        const nextBridge =
+          prevConnect.bridgeId === segmentId ? null : prevConnect.bridgeId
+        if (
+          nextAnchor !== prevConnect.anchorId ||
+          nextBridge !== prevConnect.bridgeId
+        ) {
+          set({
+            connect: {
+              ...prevConnect,
+              anchorId: nextAnchor,
+              bridgeId: nextBridge,
+            },
+          })
+        }
+      }
+    },
 
     /** Drop a stop from a line, splicing its neighbours back together. */
     removeStop: (lineId, incomingSegmentId, outgoingSegmentId) => {
+      const prevConnect = get().connect
+      const prevLine = activeProject(get().workspace)?.lines[lineId]
+      const incoming = prevLine?.segments.find(
+        (segment) => segment.id === incomingSegmentId,
+      )
+      const outgoing = prevLine?.segments.find(
+        (segment) => segment.id === outgoingSegmentId,
+      )
       commit((workspace) => {
         const project = activeProject(workspace)
         const line = project?.lines[lineId]
@@ -1142,6 +1599,45 @@ export const useStore = create<StoreState>((set, get) => {
         )
         project.updatedAt = new Date().toISOString()
       })
+      const touched = incoming ?? outgoing
+      const sameGroup =
+        !prevConnect?.groupId ||
+        (touched?.groupId ?? prevLine?.groups[0]?.id) === prevConnect.groupId
+      if (prevConnect && prevConnect.lineId === lineId && sameGroup) {
+        let nextAnchor = prevConnect.anchorId
+        if (incoming && !outgoing && prevConnect.anchorId === incoming.to) {
+          nextAnchor = incoming.from
+        } else if (
+          !incoming &&
+          outgoing &&
+          prevConnect.anchorId === outgoing.from
+        ) {
+          nextAnchor = null
+        }
+        let nextBridge = prevConnect.bridgeId
+        if (nextBridge) {
+          if (incoming && outgoing) {
+            if (nextBridge === outgoingSegmentId) nextBridge = incoming.id
+          } else if (
+            nextBridge === incomingSegmentId ||
+            nextBridge === outgoingSegmentId
+          ) {
+            nextBridge = null
+          }
+        }
+        if (
+          nextAnchor !== prevConnect.anchorId ||
+          nextBridge !== prevConnect.bridgeId
+        ) {
+          set({
+            connect: {
+              ...prevConnect,
+              anchorId: nextAnchor,
+              bridgeId: nextBridge,
+            },
+          })
+        }
+      }
       void get().routeStaleSegments()
     },
 
@@ -1200,6 +1696,7 @@ export const useStore = create<StoreState>((set, get) => {
      * time; segments that fail stay stale so they can be retried.
      */
     routeStaleSegments: (options = {}) => {
+      if (get().readOnly) return Promise.resolve()
       const epoch = routingEpoch
       const run = (routingRun ?? Promise.resolve()).then(() =>
         routePending(options.retryFailed ?? false, epoch),
@@ -1225,6 +1722,7 @@ export const useStore = create<StoreState>((set, get) => {
           : mode === 'merge'
             ? mergeProjects(current, imported)
             : { ...imported, id: current.id }
+      set({ playingLineId: null })
       commit((draft) => {
         draft.projects[project.id] = project
         draft.activeProjectId = project.id
@@ -1234,16 +1732,22 @@ export const useStore = create<StoreState>((set, get) => {
 
     createNewProject: (name) => {
       const project = createProject(name)
+      set({ playingLineId: null })
       commit((workspace) => {
         workspace.projects[project.id] = project
         workspace.activeProjectId = project.id
       })
     },
 
-    switchProject: (id) =>
-      commit((workspace) => {
-        if (workspace.projects[id]) workspace.activeProjectId = id
-      }),
+    switchProject: (id) => {
+      set({ playingLineId: null })
+      commit(
+        (workspace) => {
+          if (workspace.projects[id]) workspace.activeProjectId = id
+        },
+        { allowReadOnly: true },
+      )
+    },
 
     renameProject: (id, name) =>
       commit((workspace) => {
@@ -1260,13 +1764,15 @@ export const useStore = create<StoreState>((set, get) => {
         : undefined
       if (!active) return
       const copy = duplicateProject(active, `${active.name} (copy)`)
+      set({ playingLineId: null })
       commit((draft) => {
         draft.projects[copy.id] = copy
         draft.activeProjectId = copy.id
       })
     },
 
-    deleteProject: (id) =>
+    deleteProject: (id) => {
+      set({ playingLineId: null })
       commit((workspace) => {
         delete workspace.projects[id]
         if (workspace.activeProjectId === id) {
@@ -1279,7 +1785,8 @@ export const useStore = create<StoreState>((set, get) => {
             workspace.activeProjectId = project.id
           }
         }
-      }),
+      })
+    },
 
     setMapView: (center, zoom) =>
       commit(
@@ -1290,7 +1797,7 @@ export const useStore = create<StoreState>((set, get) => {
           project.center = center
           project.zoom = zoom
         },
-        { history: false },
+        { history: false, allowReadOnly: true },
       ),
 
     updateActiveProject: (recipe) =>

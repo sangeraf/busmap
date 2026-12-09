@@ -139,6 +139,7 @@ function RoutingStatus({ lines }: { lines: Line[] }) {
 }
 
 export function LinesTab({ project }: { project: Project }) {
+  const readOnly = useStore((s) => s.readOnly)
   const addLine = useStore((s) => s.addLine)
   const connect = useStore((s) => s.connect)
   const stopConnecting = useStore((s) => s.stopConnecting)
@@ -156,13 +157,13 @@ export function LinesTab({ project }: { project: Project }) {
   )
   const fuse = useMemo(() => createLineFuse(lines), [lines])
   const visible = useMemo(() => {
-    const matching = filterLines(lines, filters, fuse)
+    const matching = filterLines(lines, filters, fuse, project.nodes)
     const opened = expandedLineId ? project.lines[expandedLineId] : undefined
     // A line opened from the map is listed even when the filters hide it.
     return opened && !matching.some((line) => line.id === opened.id)
       ? [opened, ...matching]
       : matching
-  }, [lines, filters, fuse, expandedLineId, project.lines])
+  }, [lines, filters, fuse, expandedLineId, project.lines, project.nodes])
   const types = Object.values(project.lineTypes)
   // The list is virtualised, so the opened row has to be scrolled to.
   useEffect(() => {
@@ -190,15 +191,17 @@ export function LinesTab({ project }: { project: Project }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-3 border-b border-slate-200 p-4">
-        <button
-          type="button"
-          onClick={() => setDraft(draft ? null : EMPTY_DRAFT)}
-          className="w-full rounded bg-slate-900 px-3 py-3 text-sm font-medium text-white hover:bg-slate-800"
-        >
-          {draft ? 'Cancel' : '+ New line'}
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => setDraft(draft ? null : EMPTY_DRAFT)}
+            className="w-full rounded bg-slate-900 px-3 py-3 text-sm font-medium text-white hover:bg-slate-800"
+          >
+            {draft ? 'Cancel' : '+ New line'}
+          </button>
+        )}
 
-        {draft && (
+        {!readOnly && draft && (
           <div className="space-y-2 rounded border border-slate-200 p-2">
             <input
               autoFocus
@@ -263,29 +266,31 @@ export function LinesTab({ project }: { project: Project }) {
           </div>
         )}
 
-        <div className="flex items-center gap-2 text-xs text-slate-600">
-          <span className="shrink-0">New connections:</span>
-          {(['straight', 'road', 'rail'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setDefaultSegmentMode(mode)}
-              className={`rounded px-2 py-1 ${
-                defaultSegmentMode === mode
-                  ? 'bg-slate-800 text-white'
-                  : 'border border-slate-300'
-              }`}
-            >
-              {mode === 'straight'
-                ? 'Straight'
-                : mode === 'road'
-                  ? 'Via roads'
-                  : 'Via rails'}
-            </button>
-          ))}
-        </div>
+        {!readOnly && (
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <span className="shrink-0">New connections:</span>
+            {(['straight', 'road', 'rail'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setDefaultSegmentMode(mode)}
+                className={`rounded px-2 py-1 ${
+                  defaultSegmentMode === mode
+                    ? 'bg-slate-800 text-white'
+                    : 'border border-slate-300'
+                }`}
+              >
+                {mode === 'straight'
+                  ? 'Straight'
+                  : mode === 'road'
+                    ? 'Via roads'
+                    : 'Via rails'}
+              </button>
+            ))}
+          </div>
+        )}
 
-        <RoutingStatus lines={lines} />
+        {!readOnly && <RoutingStatus lines={lines} />}
 
         <input
           type="search"
