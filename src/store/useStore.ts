@@ -1027,8 +1027,14 @@ export const useStore = create<StoreState>((set, get) => {
         }
         const byId: Record<ProjectId, Project> = {}
         for (const project of projects) byId[project.id] = project
-        const activeProjectId =
-          ref.projectId && byId[ref.projectId] ? ref.projectId : projects[0].id
+        if (ref.projectId && !byId[ref.projectId]) {
+          set({
+            hydrated: true,
+            sharedError: `Project "${ref.projectId}" was not found in ${ref.owner}/${ref.repo}. Push it to GitHub first or open the repository link instead.`,
+          })
+          return
+        }
+        const activeProjectId = ref.projectId ?? projects[0].id
         set({
           workspace: {
             schemaVersion: 1,
