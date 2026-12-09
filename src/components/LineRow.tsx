@@ -398,6 +398,8 @@ export function LineRow({ line, project }: Props) {
                       <ol className="mt-1 space-y-0.5">
                         {visibleEntries.map(({ nodeId, index }, visibleIndex) => {
                           const node = project.nodes[nodeId]
+                          const prevEntry = visibleEntries[visibleIndex - 1]
+                          const nextEntry = visibleEntries[visibleIndex + 1]
                           const incoming = chain.segments[index - 1]
                           const outgoing = chain.segments[index]
                           const anchored =
@@ -474,12 +476,17 @@ export function LineRow({ line, project }: Props) {
                             ) : (
                               <span className="w-3" />
                             )}
-                            {!editMode ? null : index > 0 ? (
+                            {!editMode ? null : prevEntry ? (
                               <button
                                 type="button"
                                 title="Move earlier"
                                 onClick={() =>
-                                  moveStop(line.id, chainIndex, index, -1)
+                                  moveStop(
+                                    line.id,
+                                    chainIndex,
+                                    index,
+                                    prevEntry.index - index,
+                                  )
                                 }
                                 className="w-3 hover:text-slate-900"
                               >
@@ -488,13 +495,17 @@ export function LineRow({ line, project }: Props) {
                             ) : (
                               <span className="w-3" />
                             )}
-                            {!editMode ? null : index <
-                              chain.nodeIds.length - 1 ? (
+                            {!editMode ? null : nextEntry ? (
                               <button
                                 type="button"
                                 title="Move later"
                                 onClick={() =>
-                                  moveStop(line.id, chainIndex, index, 1)
+                                  moveStop(
+                                    line.id,
+                                    chainIndex,
+                                    index,
+                                    nextEntry.index - index,
+                                  )
                                 }
                                 className="w-3 hover:text-slate-900"
                               >
