@@ -63,11 +63,16 @@ interface Props {
 }
 
 export function LineRow({ line, project }: Props) {
+  const readOnly = useStore((s) => s.readOnly)
   const selected = useStore((s) => s.selectedLineId === line.id)
+  const playing = useStore((s) => s.playingLineId === line.id)
+  const playLine = useStore((s) => s.playLine)
+  const stopPlayback = useStore((s) => s.stopPlayback)
   const connect = useStore((s) => s.connect)
   const setSelectedLine = useStore((s) => s.setSelectedLine)
   const setSelectedNode = useStore((s) => s.setSelectedNode)
   const updateLine = useStore((s) => s.updateLine)
+  const duplicateLine = useStore((s) => s.duplicateLine)
   const deleteLine = useStore((s) => s.deleteLine)
   const addBranch = useStore((s) => s.addBranch)
   const renameBranch = useStore((s) => s.renameBranch)
@@ -89,7 +94,7 @@ export function LineRow({ line, project }: Props) {
   const type = line.typeId ? project.lineTypes[line.typeId] : undefined
   // Expanding a line only shows it; its controls wait for Edit (or for a
   // connect run already targeting this line, which is an edit in progress).
-  const editMode = editing || connect?.lineId === line.id
+  const editMode = !readOnly && (editing || connect?.lineId === line.id)
   const chains = lineChains(line)
   const stopCount = lineStopIds(line).length
   const length = lineLengthM(line, project.nodes)
@@ -123,6 +128,20 @@ export function LineRow({ line, project }: Props) {
         <span className="shrink-0 text-[11px] text-slate-400">
           {stopCount} stops · {formatLengthM(length)}
         </span>
+        {line.segments.length > 0 && (
+          <button
+            type="button"
+            title={playing ? 'Stop route playback' : 'Play this route'}
+            onClick={() => (playing ? stopPlayback() : playLine(line.id))}
+            className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${
+              playing
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            {playing ? '■' : '▶'}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setExpandedLine(expanded ? null : line.id)}
@@ -141,11 +160,38 @@ export function LineRow({ line, project }: Props) {
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <button
               type="button"
-              onClick={() => setEditing((value) => !value)}
-              className="text-slate-600 hover:underline"
+              disabled={line.segments.length === 0}
+              title={
+                line.segments.length === 0
+                  ? 'Add connections to play this route'
+                  : playing
+                    ? 'Stop route playback'
+                    : 'Isolate this route and animate a bus along all branches'
+              }
+              onClick={() => (playing ? stopPlayback() : playLine(line.id))}
+              className="text-slate-600 hover:underline disabled:text-slate-300 disabled:no-underline"
             >
-              {editing ? 'Done' : 'Edit'}
+              {playing ? '■ Stop' : '▶ Play'}
             </button>
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setEditing((value) => !value)}
+                  className="text-slate-600 hover:underline"
+                >
+                  {editing ? 'Done' : 'Edit'}
+                </button>
+                <button
+                  type="button"
+                  title="Create a copy of this line"
+                  onClick={() => duplicateLine(line.id)}
+                  className="text-slate-600 hover:underline"
+                >
+                  Copy
+                </button>
+              </>
+            )}
             {editMode && (
               <>
                 <button
@@ -193,7 +239,7 @@ export function LineRow({ line, project }: Props) {
             )}
           </div>
 
-          {editing && (
+          {!readOnly && editing && (
             <div className="space-y-2 rounded border border-slate-200 p-2">
               <input
                 value={line.name}

@@ -3,6 +3,7 @@ import L from 'leaflet'
 import { CircleMarker, Marker, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import { NodeInfo } from './NodeInfo'
 import { useStore } from '../store/useStore'
+import { routeStopIds } from '../lib/playback'
 import { connectedNodeIds, isNodeVisible } from '../lib/visibility'
 import type { MapNode, Project } from '../types'
 
@@ -46,6 +47,8 @@ function useRevealSelected(node: MapNode | undefined) {
 }
 
 export function NodesLayer({ project }: { project: Project }) {
+  const readOnly = useStore((s) => s.readOnly)
+  const playingLineId = useStore((s) => s.playingLineId)
   const selectedNodeId = useStore((s) => s.selectedNodeId)
   const hoveredNodeId = useStore((s) => s.hoveredNodeId)
   const revealNode = useStore((s) => s.revealNode)
@@ -56,11 +59,17 @@ export function NodesLayer({ project }: { project: Project }) {
   const visibility = useStore((s) => s.visibility)
 
   const shown = useMemo(() => {
+    if (playingLineId) {
+      const line = project.lines[playingLineId]
+      if (!line) return []
+      const stops = routeStopIds(line, project.nodes)
+      return Object.values(project.nodes).filter((node) => stops.has(node.id))
+    }
     const connected = connectedNodeIds(project, visibility.hiddenTypes)
     return Object.values(project.nodes).filter((node) =>
       isNodeVisible(node, visibility, connected),
     )
-  }, [project, visibility])
+  }, [project, visibility, playingLineId])
   const visible = useVisibleNodes(shown)
   const selectedNode = selectedNodeId ? project.nodes[selectedNodeId] : undefined
   useRevealSelected(selectedNode)
@@ -108,7 +117,7 @@ export function NodesLayer({ project }: { project: Project }) {
         Canvas circle markers cannot be dragged, so the selected node also gets
         a draggable DOM marker on top of it.
       */}
-      {selectedNodeId && selectedNode && !connect && (
+      {!readOnly && !playingLineId && selectedNodeId && selectedNode && !connect && (
         <Marker
           key={`drag-${selectedNodeId}`}
           position={[selectedNode.lat, selectedNode.lng]}

@@ -10,6 +10,7 @@ interface Props {
 }
 
 export function NodeRow({ node, project, lineIds }: Props) {
+  const readOnly = useStore((s) => s.readOnly)
   const selected = useStore((s) => s.selectedNodeId === node.id)
   const setSelectedNode = useStore((s) => s.setSelectedNode)
   const setHoveredNode = useStore((s) => s.setHoveredNode)
@@ -85,7 +86,7 @@ export function NodeRow({ node, project, lineIds }: Props) {
           )}
 
           {/* Editing is a deliberate second step, so a map click only looks. */}
-          {!editing ? (
+          {!editing || readOnly ? (
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <span className="truncate">
                 {node.kind === 'waypoint' ? 'Waypoint' : 'Stop'}
@@ -94,13 +95,15 @@ export function NodeRow({ node, project, lineIds }: Props) {
               <span className="shrink-0 text-slate-400">
                 {node.lat.toFixed(5)}, {node.lng.toFixed(5)}
               </span>
-              <button
-                type="button"
-                onClick={() => setEditingNode(node.id)}
-                className="ml-auto shrink-0 rounded border border-slate-300 px-2 py-0.5 text-slate-700 hover:bg-slate-50"
-              >
-                Edit
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setEditingNode(node.id)}
+                  className="ml-auto shrink-0 rounded border border-slate-300 px-2 py-0.5 text-slate-700 hover:bg-slate-50"
+                >
+                  Edit
+                </button>
+              )}
             </div>
           ) : (
             <>

@@ -42,12 +42,14 @@ export function useShortcuts({ toggleLegend, toggleHelp }: Options) {
       if (isTyping(event.target)) return
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        if (store.readOnly) return
         event.preventDefault()
         if (event.shiftKey) store.redo()
         else store.undo()
         return
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        if (store.readOnly) return
         event.preventDefault()
         store.redo()
         return
@@ -56,12 +58,16 @@ export function useShortcuts({ toggleLegend, toggleHelp }: Options) {
 
       switch (event.key.toLowerCase()) {
         case 's':
-          store.setPlacementKind(store.placementKind === 'stop' ? null : 'stop')
+          if (!store.readOnly) {
+            store.setPlacementKind(store.placementKind === 'stop' ? null : 'stop')
+          }
           break
         case 'w':
-          store.setPlacementKind(
-            store.placementKind === 'waypoint' ? null : 'waypoint',
-          )
+          if (!store.readOnly) {
+            store.setPlacementKind(
+              store.placementKind === 'waypoint' ? null : 'waypoint',
+            )
+          }
           break
         case '1':
           store.setActiveTab('stops')

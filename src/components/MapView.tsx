@@ -4,6 +4,7 @@ import { useStore } from '../store/useStore'
 import type { LatLng, Project } from '../types'
 import { NodesLayer } from './NodesLayer'
 import { LinesLayer } from './LinesLayer'
+import { RoutePlayer } from './RoutePlayer'
 
 interface Props {
   project: Project
@@ -13,6 +14,7 @@ interface Props {
 function MapEvents({ onViewChange }: { onViewChange: Props['onViewChange'] }) {
   const placementKind = useStore((s) => s.placementKind)
   const connecting = useStore((s) => s.connect !== null)
+  const playing = useStore((s) => s.playingLineId !== null)
   const addNode = useStore((s) => s.addNode)
   const connectAt = useStore((s) => s.connectAt)
   const clearFocus = useStore((s) => s.clearFocus)
@@ -24,6 +26,7 @@ function MapEvents({ onViewChange }: { onViewChange: Props['onViewChange'] }) {
       onViewChange([center.lat, center.lng], map.getZoom())
     },
     click(event) {
+      if (playing) return
       if (connecting) {
         // Clicking past the stops threads a fresh waypoint into the branch.
         connectAt(event.latlng.lat, event.latlng.lng)
@@ -72,6 +75,7 @@ export function MapView({ project, onViewChange }: Props) {
       <MapEvents onViewChange={onViewChange} />
       <LinesLayer project={project} />
       <NodesLayer project={project} />
+      <RoutePlayer project={project} />
     </MapContainer>
   )
 }

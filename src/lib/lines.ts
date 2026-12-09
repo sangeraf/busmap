@@ -41,6 +41,33 @@ export function createLine(input: {
   }
 }
 
+/** Deep-copy a line with fresh line, branch and segment ids. */
+export function duplicateLine(
+  line: Line,
+  name = `${line.name} (copy)`,
+): Line {
+  const groupIds = new Map<GroupId, GroupId>()
+  const groups: LineGroup[] = line.groups.map((group) => {
+    const id = createId('grp')
+    groupIds.set(group.id, id)
+    return { ...group, id }
+  })
+  const segments: Segment[] = line.segments.map((segment) => ({
+    ...segment,
+    id: createId('seg'),
+    geometry: segment.geometry.map((point): LatLng => [point[0], point[1]]),
+    groupId: segment.groupId ? (groupIds.get(segment.groupId) ?? groups[0]?.id) : groups[0]?.id,
+  }))
+  return {
+    ...line,
+    id: createId('lin'),
+    name,
+    groups,
+    segments,
+    createdAt: new Date().toISOString(),
+  }
+}
+
 export function createLineType(name: string): LineType {
   return { id: createId('typ'), name }
 }

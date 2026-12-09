@@ -14,6 +14,10 @@ const SAVE_LABEL = {
 } as const
 
 export function Header({ project, onShowShortcuts }: Props) {
+  const readOnly = useStore((s) => s.readOnly)
+  const sharedSource = useStore((s) => s.sharedSource)
+  const saveSharedToLocal = useStore((s) => s.saveSharedToLocal)
+  const exitReadOnly = useStore((s) => s.exitReadOnly)
   const history = useStore((s) => s.history)
   const undo = useStore((s) => s.undo)
   const redo = useStore((s) => s.redo)
@@ -43,7 +47,7 @@ export function Header({ project, onShowShortcuts }: Props) {
         busmap
       </span>
 
-      {renaming ? (
+      {renaming && !readOnly ? (
         <input
           autoFocus
           value={draftName}
@@ -69,69 +73,88 @@ export function Header({ project, onShowShortcuts }: Props) {
         </select>
       )}
 
-      <div className="flex items-center gap-1 text-xs">
-        <button
-          type="button"
-          title="Undo (Ctrl+Z)"
-          disabled={history.past === 0}
-          onClick={undo}
-          className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100 disabled:text-slate-300 disabled:hover:bg-transparent"
-        >
-          ↺ Undo
-        </button>
-        <button
-          type="button"
-          title="Redo (Ctrl+Shift+Z)"
-          disabled={history.future === 0}
-          onClick={redo}
-          className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100 disabled:text-slate-300 disabled:hover:bg-transparent"
-        >
-          ↻ Redo
-        </button>
-        <span className="mx-1 h-4 w-px bg-slate-200" />
-        <button
-          type="button"
-          className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100"
-          onClick={() => {
-            setDraftName(project.name)
-            setRenaming(true)
-          }}
-        >
-          Rename
-        </button>
-        <button
-          type="button"
-          className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100"
-          onClick={() => createNewProject('Untitled network')}
-        >
-          New
-        </button>
-        <button
-          type="button"
-          className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100"
-          onClick={duplicateActiveProject}
-        >
-          Duplicate
-        </button>
-        <button
-          type="button"
-          className="rounded px-2 py-1 text-red-600 hover:bg-red-50"
-          onClick={() => {
-            if (
-              window.confirm(
-                `Delete project "${project.name}"?`,
-              )
-            ) {
-              deleteProject(project.id)
-            }
-          }}
-        >
-          Delete
-        </button>
-      </div>
+      {readOnly ? (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-medium text-amber-800">
+            View only
+            {sharedSource ? ` · ${sharedSource.owner}/${sharedSource.repo}` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => void saveSharedToLocal()}
+            className="rounded border border-slate-300 px-2 py-1 text-slate-700 hover:bg-slate-100"
+          >
+            Save local copy
+          </button>
+          <button
+            type="button"
+            onClick={() => void exitReadOnly()}
+            className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100"
+          >
+            My workspace
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1 text-xs">
+          <button
+            type="button"
+            title="Undo (Ctrl+Z)"
+            disabled={history.past === 0}
+            onClick={undo}
+            className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100 disabled:text-slate-300 disabled:hover:bg-transparent"
+          >
+            ↺ Undo
+          </button>
+          <button
+            type="button"
+            title="Redo (Ctrl+Shift+Z)"
+            disabled={history.future === 0}
+            onClick={redo}
+            className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100 disabled:text-slate-300 disabled:hover:bg-transparent"
+          >
+            ↻ Redo
+          </button>
+          <span className="mx-1 h-4 w-px bg-slate-200" />
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100"
+            onClick={() => {
+              setDraftName(project.name)
+              setRenaming(true)
+            }}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100"
+            onClick={() => createNewProject('Untitled network')}
+          >
+            New
+          </button>
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-slate-600 hover:bg-slate-100"
+            onClick={duplicateActiveProject}
+          >
+            Duplicate
+          </button>
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-red-600 hover:bg-red-50"
+            onClick={() => {
+              if (window.confirm(`Delete project "${project.name}"?`)) {
+                deleteProject(project.id)
+              }
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      )}
 
       <span className="ml-auto text-xs text-slate-400">
-        {SAVE_LABEL[saveState]}
+        {readOnly ? '' : SAVE_LABEL[saveState]}
       </span>
       <button
         type="button"
