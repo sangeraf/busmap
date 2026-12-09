@@ -1102,7 +1102,11 @@ export const useStore = create<StoreState>((set, get) => {
 
     setPlacementKind: (kind) => {
       if (get().readOnly && kind !== null) return
-      set({ placementKind: kind, connect: kind ? null : get().connect })
+      set({
+        placementKind: kind,
+        connect: kind ? null : get().connect,
+        playingLineId: kind ? null : get().playingLineId,
+      })
     },
 
     setSelectedNode: (id) => set({ selectedNodeId: id }),
@@ -1468,6 +1472,7 @@ export const useStore = create<StoreState>((set, get) => {
           bridgeId: at?.bridgeId ?? null,
         },
         placementKind: null,
+        playingLineId: null,
         selectedLineId: lineId,
       })
     },
