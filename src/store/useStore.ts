@@ -1075,17 +1075,26 @@ export const useStore = create<StoreState>((set, get) => {
         window.history.replaceState({}, '', url.toString())
       }
       const ghConfig = await loadGitHubConfig()
+      folderHandle = await loadSyncFolder()
       past = []
       future = []
-      set({
+      set((state) => ({
         workspace: next,
         readOnly: false,
         playingLineId: null,
         sharedSource: null,
         sharedError: null,
         github: { ...INITIAL_GITHUB_STATE, config: ghConfig },
+        folder: folderHandle
+          ? {
+              ...state.folder,
+              connected: true,
+              name: folderHandle.name ?? null,
+            }
+          : state.folder,
         history: { past: 0, future: 0 },
-      })
+      }))
+      if (folderHandle) void syncFolder(false)
     },
 
     exitReadOnly: async () => {
