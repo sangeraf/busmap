@@ -1296,13 +1296,19 @@ export const useStore = create<StoreState>((set, get) => {
       let fallbackAnchor: NodeId | null = null
       if (prevConnect?.anchorId === id) {
         const line = activeProject(get().workspace)?.lines[prevConnect.lineId]
-        const incoming = line?.segments.find(
-          (segment) =>
+        const segments = line?.segments ?? []
+        for (let i = segments.length - 1; i >= 0; i -= 1) {
+          const segment = segments[i]
+          if (
             segment.to === id &&
+            segment.from !== id &&
             (!prevConnect.groupId ||
-              (segment.groupId ?? line.groups[0]?.id) === prevConnect.groupId),
-        )
-        if (incoming && incoming.from !== id) fallbackAnchor = incoming.from
+              (segment.groupId ?? line?.groups[0]?.id) === prevConnect.groupId)
+          ) {
+            fallbackAnchor = segment.from
+            break
+          }
+        }
       }
       commit((workspace) => {
         const projectId = workspace.activeProjectId
