@@ -207,7 +207,7 @@ function ActiveRoutePlayer({ line, project }: { line: Line; project: Project }) 
 
       <div
         ref={controlsRef}
-        className="pointer-events-auto absolute bottom-5 left-1/2 z-[1000] flex -translate-x-1/2 items-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-lg backdrop-blur"
+        className="pointer-events-auto absolute bottom-5 left-1/2 z-[1000] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs shadow-lg backdrop-blur"
       >
         <span
           className="h-3 w-3 shrink-0 rounded-sm"
