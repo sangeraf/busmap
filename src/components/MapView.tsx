@@ -11,10 +11,17 @@ interface Props {
   onViewChange: (center: LatLng, zoom: number) => void
 }
 
-function MapEvents({ onViewChange }: { onViewChange: Props['onViewChange'] }) {
+function MapEvents({
+  project,
+  onViewChange,
+}: {
+  project: Project
+  onViewChange: Props['onViewChange']
+}) {
   const placementKind = useStore((s) => s.placementKind)
   const connecting = useStore((s) => s.connect !== null)
-  const playing = useStore((s) => s.playingLineId !== null)
+  const playingLineId = useStore((s) => s.playingLineId)
+  const playing = playingLineId !== null && Boolean(project.lines[playingLineId])
   const addNode = useStore((s) => s.addNode)
   const connectAt = useStore((s) => s.connectAt)
   const clearFocus = useStore((s) => s.clearFocus)
@@ -72,7 +79,7 @@ export function MapView({ project, onViewChange }: Props) {
           opacity={0.85}
         />
       )}
-      <MapEvents onViewChange={onViewChange} />
+      <MapEvents project={project} onViewChange={onViewChange} />
       <LinesLayer project={project} />
       <NodesLayer project={project} />
       <RoutePlayer project={project} />

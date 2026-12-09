@@ -1011,6 +1011,7 @@ export const useStore = create<StoreState>((set, get) => {
         sharedError: null,
         placementKind: null,
         connect: null,
+        playingLineId: null,
         namingNodeId: null,
         editingNodeId: null,
         history: { past: 0, future: 0 },
@@ -1073,6 +1074,7 @@ export const useStore = create<StoreState>((set, get) => {
       set({
         workspace: next,
         readOnly: false,
+        playingLineId: null,
         sharedSource: null,
         sharedError: null,
         github: { ...INITIAL_GITHUB_STATE, config: ghConfig },
@@ -1092,6 +1094,7 @@ export const useStore = create<StoreState>((set, get) => {
       set({
         hydrated: false,
         readOnly: false,
+        playingLineId: null,
         sharedSource: null,
         sharedError: null,
       })
@@ -1609,6 +1612,7 @@ export const useStore = create<StoreState>((set, get) => {
           : mode === 'merge'
             ? mergeProjects(current, imported)
             : { ...imported, id: current.id }
+      set({ playingLineId: null })
       commit((draft) => {
         draft.projects[project.id] = project
         draft.activeProjectId = project.id
@@ -1618,6 +1622,7 @@ export const useStore = create<StoreState>((set, get) => {
 
     createNewProject: (name) => {
       const project = createProject(name)
+      set({ playingLineId: null })
       commit((workspace) => {
         workspace.projects[project.id] = project
         workspace.activeProjectId = project.id
@@ -1649,13 +1654,15 @@ export const useStore = create<StoreState>((set, get) => {
         : undefined
       if (!active) return
       const copy = duplicateProject(active, `${active.name} (copy)`)
+      set({ playingLineId: null })
       commit((draft) => {
         draft.projects[copy.id] = copy
         draft.activeProjectId = copy.id
       })
     },
 
-    deleteProject: (id) =>
+    deleteProject: (id) => {
+      set({ playingLineId: null })
       commit((workspace) => {
         delete workspace.projects[id]
         if (workspace.activeProjectId === id) {
@@ -1668,7 +1675,8 @@ export const useStore = create<StoreState>((set, get) => {
             workspace.activeProjectId = project.id
           }
         }
-      }),
+      })
+    },
 
     setMapView: (center, zoom) =>
       commit(
