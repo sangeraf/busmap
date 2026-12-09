@@ -1602,6 +1602,7 @@ export const useStore = create<StoreState>((set, get) => {
      * time; segments that fail stay stale so they can be retried.
      */
     routeStaleSegments: (options = {}) => {
+      if (get().readOnly) return Promise.resolve()
       const epoch = routingEpoch
       const run = (routingRun ?? Promise.resolve()).then(() =>
         routePending(options.retryFailed ?? false, epoch),

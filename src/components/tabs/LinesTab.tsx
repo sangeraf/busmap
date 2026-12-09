@@ -290,7 +290,7 @@ export function LinesTab({ project }: { project: Project }) {
           </div>
         )}
 
-        <RoutingStatus lines={lines} />
+        {!readOnly && <RoutingStatus lines={lines} />}
 
         <input
           type="search"
