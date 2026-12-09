@@ -112,8 +112,17 @@ export function useShortcuts({ toggleLegend, toggleHelp }: Options) {
           return
         }
 
+        if (store.placementKind && store.selectedNodeId) {
+          const node = project.nodes[store.selectedNodeId]
+          if (node) {
+            event.preventDefault()
+            if (confirmDeleteNode(node, project)) store.deleteNode(node.id)
+          }
+          return
+        }
+
         if (store.activeTab === 'lines') {
-          const targetLineId = store.expandedLineId ?? store.selectedLineId
+          const targetLineId = store.selectedLineId ?? store.expandedLineId
           if (targetLineId) {
             const line = project.lines[targetLineId]
             if (line) {
@@ -125,7 +134,7 @@ export function useShortcuts({ toggleLegend, toggleHelp }: Options) {
         }
 
         if (store.activeTab === 'stops') {
-          const targetNodeId = store.expandedNodeId ?? store.selectedNodeId
+          const targetNodeId = store.selectedNodeId ?? store.expandedNodeId
           if (targetNodeId) {
             const node = project.nodes[targetNodeId]
             if (node) {
