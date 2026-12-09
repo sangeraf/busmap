@@ -1535,9 +1535,10 @@ export const useStore = create<StoreState>((set, get) => {
 
     removeSegment: (lineId, segmentId) => {
       const prevConnect = get().connect
-      const removed = activeProject(get().workspace)?.lines[
-        lineId
-      ]?.segments.find((segment) => segment.id === segmentId)
+      const prevLine = activeProject(get().workspace)?.lines[lineId]
+      const removed = prevLine?.segments.find(
+        (segment) => segment.id === segmentId,
+      )
       commit((workspace) => {
         const line = activeProject(workspace)?.lines[lineId]
         if (!line) return
@@ -1545,7 +1546,10 @@ export const useStore = create<StoreState>((set, get) => {
           (segment) => segment.id !== segmentId,
         )
       })
-      if (prevConnect && prevConnect.lineId === lineId && removed) {
+      const sameGroup =
+        !prevConnect?.groupId ||
+        (removed?.groupId ?? prevLine?.groups[0]?.id) === prevConnect.groupId
+      if (prevConnect && prevConnect.lineId === lineId && removed && sameGroup) {
         const nextAnchor =
           prevConnect.anchorId === removed.to
             ? removed.from
@@ -1589,7 +1593,11 @@ export const useStore = create<StoreState>((set, get) => {
         )
         project.updatedAt = new Date().toISOString()
       })
-      if (prevConnect && prevConnect.lineId === lineId) {
+      const touched = incoming ?? outgoing
+      const sameGroup =
+        !prevConnect?.groupId ||
+        (touched?.groupId ?? prevLine?.groups[0]?.id) === prevConnect.groupId
+      if (prevConnect && prevConnect.lineId === lineId && sameGroup) {
         let nextAnchor = prevConnect.anchorId
         if (incoming && !outgoing && prevConnect.anchorId === incoming.to) {
           nextAnchor = incoming.from
