@@ -435,13 +435,22 @@ function restitchGeometry(segment: Segment, nodes: Record<NodeId, MapNode>) {
   ]
 }
 
-/** Distinct stops served by a line, in the order they first appear. */
-export function lineStopIds(line: Line): NodeId[] {
+/**
+ * Distinct stops a line calls at, in the order they first appear.
+ * Excludes chain startpoints and, when `nodes` is supplied, waypoints — so
+ * A → B → waypoint → C counts as 2 stops (B and C).
+ */
+export function lineStopIds(
+  line: Line,
+  nodes?: Record<NodeId, MapNode>,
+): NodeId[] {
   const seen = new Set<NodeId>()
   const ordered: NodeId[] = []
   for (const chain of lineChains(line)) {
-    for (const nodeId of chain.nodeIds) {
+    for (let index = 1; index < chain.nodeIds.length; index += 1) {
+      const nodeId = chain.nodeIds[index]
       if (seen.has(nodeId)) continue
+      if (nodes && nodes[nodeId]?.kind !== 'stop') continue
       seen.add(nodeId)
       ordered.push(nodeId)
     }
@@ -528,6 +537,7 @@ export function filterLines(
   lines: Line[],
   filters: LineFilters,
   fuse: Fuse<Line>,
+  nodes?: Record<NodeId, MapNode>,
 ): Line[] {
   const query = filters.query.trim()
   let result = query ? fuse.search(query).map((hit) => hit.item) : lines
@@ -548,7 +558,9 @@ export function filterLines(
       sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       break
     case 'stops':
-      sorted.sort((a, b) => lineStopIds(b).length - lineStopIds(a).length)
+      sorted.sort(
+        (a, b) => lineStopIds(b, nodes).length - lineStopIds(a, nodes).length,
+      )
       break
   }
   return sorted

@@ -88,7 +88,19 @@ describe('lineChains', () => {
     line.segments.push(createSegment(nodes[2], nodes[1], 'grp-back'))
     line.segments.push(createSegment(nodes[1], nodes[0], 'grp-back'))
 
-    expect(lineStopIds(line)).toHaveLength(3)
+    expect(lineStopIds(line, nodeMap(nodes))).toHaveLength(3)
+  })
+
+  it('excludes waypoints and startpoints from called-at stop count', () => {
+    const a = createNode('stop', 47.5, 19.0, 1)
+    const b = createNode('stop', 47.51, 19.01, 2)
+    const wp = createNode('waypoint', 47.52, 19.02, 1)
+    const c = createNode('stop', 47.53, 19.03, 3)
+    const nodes = nodeMap([a, b, wp, c])
+    const line = createLine({ name: '7' })
+    chained(line, [a, b, wp, c], line.groups[0].id)
+
+    expect(lineStopIds(line, nodes)).toEqual([b.id, c.id])
   })
 })
 

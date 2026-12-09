@@ -157,13 +157,13 @@ export function LinesTab({ project }: { project: Project }) {
   )
   const fuse = useMemo(() => createLineFuse(lines), [lines])
   const visible = useMemo(() => {
-    const matching = filterLines(lines, filters, fuse)
+    const matching = filterLines(lines, filters, fuse, project.nodes)
     const opened = expandedLineId ? project.lines[expandedLineId] : undefined
     // A line opened from the map is listed even when the filters hide it.
     return opened && !matching.some((line) => line.id === opened.id)
       ? [opened, ...matching]
       : matching
-  }, [lines, filters, fuse, expandedLineId, project.lines])
+  }, [lines, filters, fuse, expandedLineId, project.lines, project.nodes])
   const types = Object.values(project.lineTypes)
   // The list is virtualised, so the opened row has to be scrolled to.
   useEffect(() => {

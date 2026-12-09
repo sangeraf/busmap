@@ -65,6 +65,7 @@ interface Props {
 
 export function LineRow({ line, project }: Props) {
   const readOnly = useStore((s) => s.readOnly)
+  const hideWaypoints = useStore((s) => s.visibility.waypoint === 'none')
   const selected = useStore((s) => s.selectedLineId === line.id)
   const playing = useStore((s) => s.playingLineId === line.id)
   const playLine = useStore((s) => s.playLine)
@@ -114,7 +115,7 @@ export function LineRow({ line, project }: Props) {
   // connect run already targeting this line, which is an edit in progress).
   const editMode = !readOnly && (editing || connect?.lineId === line.id)
   const chains = lineChains(line)
-  const stopCount = lineStopIds(line).length
+  const stopCount = lineStopIds(line, project.nodes).length
   const length = lineLengthM(line, project.nodes)
 
   return (
@@ -144,7 +145,8 @@ export function LineRow({ line, project }: Props) {
           )}
         </button>
         <span className="shrink-0 text-[11px] text-slate-400">
-          {stopCount} stops · {formatLengthM(length)}
+          {stopCount} {stopCount === 1 ? 'stop' : 'stops'} ·{' '}
+          {formatLengthM(length)}
         </span>
         {line.segments.length > 0 && (
           <button
@@ -377,42 +379,57 @@ export function LineRow({ line, project }: Props) {
                   <p className="mt-1 px-1 text-[11px] text-slate-400">
                     No connections yet.
                   </p>
-                ) : (
-                  <ol className="mt-1 space-y-0.5">
-                    {chain.nodeIds.map((nodeId, index) => {
-                      const node = project.nodes[nodeId]
-                      const incoming = chain.segments[index - 1]
-                      const outgoing = chain.segments[index]
-                      const anchored =
-                        connecting && connect
-                          ? connect.anchorId
-                            ? connect.anchorId === nodeId &&
-                              (connect.bridgeId === null ||
-                                outgoing?.id === connect.bridgeId)
-                            : !incoming &&
-                              chain.segments[0]?.id === connect.bridgeId
-                          : false
+                ) : (() => {
+                    const visibleEntries = chain.nodeIds
+                      .map((nodeId, index) => ({ nodeId, index }))
+                      .filter(
+                        ({ nodeId }) =>
+                          !hideWaypoints ||
+                          project.nodes[nodeId]?.kind !== 'waypoint',
+                      )
+                    if (visibleEntries.length === 0) {
                       return (
-                        <li
-                          key={`${nodeId}-${index}`}
-                          className={`flex items-center gap-2 rounded text-xs ${
-                            anchored ? 'bg-blue-100 text-blue-900' : ''
-                          }`}
-                          title={
-                            anchored
-                              ? connect?.anchorId
-                                ? 'The next clicked stop goes after this one'
-                                : 'The next clicked stop goes before this one'
-                              : undefined
-                          }
-                        >
-                          <span
-                            className={`w-4 shrink-0 text-right ${
-                              anchored ? 'text-blue-600' : 'text-slate-400'
-                            }`}
-                          >
-                            {anchored ? '▸' : index + 1}
-                          </span>
+                        <p className="mt-1 px-1 text-[11px] text-slate-400">
+                          Waypoints hidden.
+                        </p>
+                      )
+                    }
+                    return (
+                      <ol className="mt-1 space-y-0.5">
+                        {visibleEntries.map(({ nodeId, index }, visibleIndex) => {
+                          const node = project.nodes[nodeId]
+                          const incoming = chain.segments[index - 1]
+                          const outgoing = chain.segments[index]
+                          const anchored =
+                            connecting && connect
+                              ? connect.anchorId
+                                ? connect.anchorId === nodeId &&
+                                  (connect.bridgeId === null ||
+                                    outgoing?.id === connect.bridgeId)
+                                : !incoming &&
+                                  chain.segments[0]?.id === connect.bridgeId
+                              : false
+                          return (
+                            <li
+                              key={`${nodeId}-${index}`}
+                              className={`flex items-center gap-2 rounded text-xs ${
+                                anchored ? 'bg-blue-100 text-blue-900' : ''
+                              }`}
+                              title={
+                                anchored
+                                  ? connect?.anchorId
+                                    ? 'The next clicked stop goes after this one'
+                                    : 'The next clicked stop goes before this one'
+                                  : undefined
+                              }
+                            >
+                              <span
+                                className={`w-4 shrink-0 text-right ${
+                                  anchored ? 'text-blue-600' : 'text-slate-400'
+                                }`}
+                              >
+                                {anchored ? '▸' : visibleIndex + 1}
+                              </span>
                           <button
                             type="button"
                             onClick={() => setSelectedNode(nodeId)}
@@ -544,7 +561,8 @@ export function LineRow({ line, project }: Props) {
                       )
                     })}
                   </ol>
-                )}
+                    )
+                  })()}
               </div>
             )
           })}
